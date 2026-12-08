@@ -1,0 +1,131 @@
+/* 360 Space theme: the Tanmia 360 identity (tanmia360.org).
+   One set of brand values feeds shadcn (--primary …) and daisyUI (--color-primary …),
+   so the two libraries never show two different reds. Reference: the "هوية فضاء 360" design system. */
+@import "tailwindcss";
+@import "tw-animate-css";
+@import "shadcn/tailwind.css";
+
+/* daisyUI: decoration only, d- prefix so it never collides with shadcn. */
+@plugin "daisyui" {
+  themes: false;
+  prefix: "d-";
+  include: mask, divider, countdown, status, steps, radial-progress, indicator;
+  logs: false;
+}
+
+@plugin "daisyui/theme" {
+  name: "tanmia";
+  default: true;
+  prefersdark: false;
+  color-scheme: light;
+  --color-base-100: #ffffff;
+  --color-base-200: #fafafa;
+  --color-base-300: #fdecec;
+  --color-base-content: #231f20;
+  /* primary, secondary and accent share names with shadcn: same values as its tokens below. */
+  --color-primary: #e01b23;
+  --color-primary-content: #ffffff;
+  --color-secondary: #fdecec;
+  --color-secondary-content: #770e12;
+  --color-accent: #fdecec;
+  --color-accent-content: #770e12;
+  --color-neutral: #770e12;
+  --color-neutral-content: #ffffff;
+  --color-info: #5a5a5a;
+  --color-info-content: #ffffff;
+  --color-success: #2f7d4e;
+  --color-success-content: #ffffff;
+  --color-warning: #f0a830;
+  --color-warning-content: #231f20;
+  --color-error: #770e12;
+  --color-error-content: #ffffff;
+  --radius-selector: 2rem;
+  --radius-field: 2rem;
+  --radius-box: 1.375rem;
+  --border: 1px;
+  --depth: 0;
+  --noise: 0;
+}
+
+@custom-variant dark (&:is(.dark *));
+
+@theme inline {
+  --font-heading: var(--font-sans);
+  --font-sans: var(--font-sans);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-brand: var(--brand);
+  --color-brand-deep: var(--brand-deep);
+  --color-ink: var(--ink);
+  --color-tint: var(--tint);
+  --color-success: var(--success);
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+  --radius-3xl: calc(var(--radius) * 2.2);
+  --radius-4xl: calc(var(--radius) * 2.6);
+  --shadow-soft: 0 3px 6px rgb(0 0 0 / 0.161);
+}
+
+:root {
+  --radius: 1.375rem;          /* 22px cards, like the site's impact cards */
+  --background: #ffffff;
+  --foreground: #231f20;       /* ink */
+  --card: #ffffff;
+  --card-foreground: #231f20;
+  --popover: #ffffff;
+  --popover-foreground: #231f20;
+  --primary: #e01b23;          /* Tanmia red, a touch darker: white text passes WCAG AA (4.83:1) */
+  --primary-foreground: #ffffff;
+  --secondary: #fdecec;
+  --secondary-foreground: #770e12;
+  --muted: #fafafa;
+  --muted-foreground: #5a5a5a;
+  --accent: #fdecec;
+  --accent-foreground: #770e12;
+  --destructive: #770e12;
+  --border: #dadce0;
+  --input: #b4b4b4;
+  --ring: #ed1c24;
+  --brand: #ed1c24;            /* the exact logo red: large surfaces and headlines only */
+  --brand-deep: #770e12;
+  --ink: #231f20;
+  --tint: #fdecec;
+  --success: #2f7d4e;
+}
+
+@layer base {
+  * { @apply border-border outline-ring/50; }
+  html { @apply font-sans; }
+  body { @apply bg-background text-foreground antialiased; }
+  h1, h2, h3 { @apply font-bold text-ink; }
+}
+
+@layer utilities {
+  /* Red fading to transparent over photos; in Arabic it starts from the right. */
+  .brand-overlay { background: linear-gradient(270deg, var(--brand), rgb(119 14 18 / 0) 70%); }
+  /* The thick red ring around round photos. */
+  .brand-ring { border: 6px solid var(--brand); border-radius: 9999px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
+}

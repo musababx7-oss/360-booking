@@ -1,0 +1,64 @@
+"use client";
+import { useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { homeOf } from "@/lib/roles";
+import { AuthCard } from "@/components/auth-card";
+import { Alert, AlertDescription } from "@/components/ui/alert";
+import { Button } from "@/components/ui/button";
+import { Field, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Input } from "@/components/ui/input";
+import { Spinner } from "@/components/ui/spinner";
+import { authClient } from "@/lib/auth-client";
+
+/** Only same-site paths, so a crafted link cannot send the member elsewhere after signing in. */
+const sameSite = (next: string | null) => !!next && next.startsWith("/") && !next.startsWith("//");
+export const safeNext = (next: string | null) => (sameSite(next) ? next! : "/me");
+
+export function LoginForm() {
+  const router = useRouter();
+  const asked = useSearchParams().get("next");
+  const next = safeNext(asked);
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  async function submit(e: React.FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = new FormData(e.currentTarget);
+    setPending(true);
+    setError(null);
+    const { data, error } = await authClient.signIn.email({ email: String(form.get("email")), password: String(form.get("password")) });
+    setPending(false);
+    if (error) return setError("البريد أو كلمة المرور غير صحيحة.");
+    const role = (data?.user as { role?: string } | undefined)?.role;
+    // Staff go to their own area; a manager is never sent to a member or desk page.
+    router.push(role === "manager" && !next.startsWith("/admin") ? "/admin" : sameSite(asked) ? next : homeOf(role));
+    router.refresh();
+  }
+
+  return (
+    <AuthCard
+      title="أهلًا بعودتك"
+      description="سجّل الدخول لحجز مقعدك وإدارة اشتراكك."
+      footer={<span>ليس لديك حساب؟ <Link className="font-bold text-primary underline-offset-4 hover:underline" href={`/signup?next=${encodeURIComponent(next)}`}>أنشئ حسابًا</Link></span>}
+    >
+      <form onSubmit={submit}>
+        <FieldGroup>
+          {error && <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert>}
+          <Field>
+            <FieldLabel htmlFor="email">البريد الإلكتروني</FieldLabel>
+            <Input id="email" name="email" type="email" autoComplete="email" dir="ltr" required />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="password">كلمة المرور</FieldLabel>
+            <Input id="password" name="password" type="password" autoComplete="current-password" dir="ltr" required />
+          </Field>
+          <Button type="submit" size="lg" disabled={pending}>
+            {pending && <Spinner data-icon="inline-start" />}
+            دخول
+          </Button>
+        </FieldGroup>
+      </form>
+    </AuthCard>
+  );
+}
