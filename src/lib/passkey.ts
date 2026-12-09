@@ -1,6 +1,7 @@
 // Asking the phone for its passkey (fingerprint, face or screen lock).
 import { startAuthentication, startRegistration } from "@simplewebauthn/browser";
 import { api } from "@/lib/api";
+import { currentLang, tr } from "@/lib/i18n";
 
 type Options = { challengeId: string; options: Record<string, unknown> };
 
@@ -26,7 +27,7 @@ export const cancelled = (e: unknown) => e instanceof Error && (e.name === "NotA
  */
 export function passkeyBlocker(): string | null {
   if (typeof window === "undefined") return null;
-  if (!window.isSecureContext) return "البصمة تحتاج اتصالًا آمنًا (https). افتح الموقع من رابطه الرسمي، لا من عنوان IP.";
-  if (!("PublicKeyCredential" in window)) return "هذا المتصفح لا يدعم مفاتيح المرور. حدّثه أو استعمل Chrome أو Safari.";
+  if (!window.isSecureContext) return tr(currentLang(), "البصمة تحتاج اتصالًا آمنًا (https). افتح الموقع من رابطه الرسمي، لا من عنوان IP.", "Fingerprint needs a secure connection (https). Open the site from its official link, not an IP address.");
+  if (!("PublicKeyCredential" in window)) return tr(currentLang(), "هذا المتصفح لا يدعم مفاتيح المرور. حدّثه أو استعمل Chrome أو Safari.", "This browser doesn't support passkeys. Update it or use Chrome or Safari.");
   return null;
 }

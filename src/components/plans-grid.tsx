@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Stagger, StaggerItem } from "@/components/motion";
+import { useT } from "@/components/lang";
 import { PlanCard } from "@/components/plan-card";
 import { api, errorText } from "@/lib/api";
 import type { Plan } from "@/lib/types";
@@ -39,9 +40,10 @@ export function PlansGrid({ action }: { action: (p: Plan) => React.ReactNode }) 
 
 /** The home page's plan list: each card links to buying that plan. */
 export function HomePlans() {
+  const t = useT();
   return (
     <PlansGrid action={(p) => (
-      <Button className="w-full" variant="outline" nativeButton={false} render={<Link href={`/plans?plan=${p.id}`} />}>اختر {p.name}</Button>
+      <Button className="w-full" variant="outline" nativeButton={false} render={<Link href={`/plans?plan=${p.id}`} />}>{t(`اختر ${p.name}`, `Choose ${p.name}`)}</Button>
     )} />
   );
 }

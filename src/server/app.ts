@@ -1,6 +1,7 @@
 import { OpenAPIHono } from "@hono/zod-openapi";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { ApiError, pgError } from "./lib/errors";
+import { assistantRoutes } from "./routes/assistant";
 import { attendanceRoutes } from "./routes/attendance";
 import { bookingRoutes } from "./routes/bookings";
 import { catalogueRoutes } from "./routes/catalogue";
@@ -23,6 +24,7 @@ export function createApp(deps: Deps) {
     c.set("now", deps.now ?? (() => new Date()));
     c.set("user", await deps.getUser(c.req.raw.headers));
     c.set("features", deps.features);
+    c.set("assistant", deps.assistant);
     await next();
   });
 
@@ -61,6 +63,8 @@ export function createApp(deps: Deps) {
   app.route("/", strikeRoutes);
   app.route("/", guestRoutes);
   app.route("/", usageRoutes);
+  // The assistant's tools call this same app as the signed-in user, so every route's checks apply to it.
+  app.route("/", assistantRoutes((req) => Promise.resolve(app.fetch(req))));
 
   app.doc31("/openapi.json", {
     openapi: "3.1.0",

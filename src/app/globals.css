@@ -9,7 +9,7 @@
 @plugin "daisyui" {
   themes: false;
   prefix: "d-";
-  include: mask, divider, countdown, status, steps, radial-progress, indicator;
+  include: mask, divider, countdown, status, steps, radial-progress, indicator, textrotate, aura;
   logs: false;
 }
 
@@ -152,4 +152,46 @@
 .hero-rest { animation: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
 @media (prefers-reduced-motion: reduce) {
   .hero-overlay, .hero-word, .hero-rest { animation: none; }
+}
+
+/* English pages (LTR): the hero's red gradient sits on the start side and opens from the left. */
+[dir="ltr"] .brand-overlay { background: linear-gradient(90deg, var(--brand), rgb(119 14 18 / 0) 70%); }
+@keyframes hero-open-ltr { from { clip-path: inset(0 100% 0 0); } }
+[dir="ltr"] .hero-overlay { animation-name: hero-open-ltr; }
+
+/* فضاء means outer space too: the hero's sky (components/hero.tsx). */
+/* Stars: each twinkles on its own delay and duration (inline styles), fading in and out forever. */
+@keyframes twinkle {
+  0%, 100% { opacity: 0.15; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.2); }
+}
+.star {
+  position: absolute; border-radius: 9999px; background: #fff;
+  box-shadow: 0 0 6px rgb(255 255 255 / 0.8);
+  animation: twinkle 4s ease-in-out infinite both;
+}
+/* A planet travels each brand ring: the orbit is the ring's full box, spun around its centre. */
+@keyframes orbit { to { rotate: 360deg; } }
+.orbit { position: absolute; inset: -6px; border-radius: 9999px; animation: orbit 30s linear infinite; }
+.orbit-reverse { animation-direction: reverse; }
+.planet {
+  position: absolute; top: 0; left: 50%; translate: -50% -50%; border-radius: 9999px;
+  background: radial-gradient(circle at 30% 30%, #fff, var(--tint) 40%, var(--brand) 100%);
+  box-shadow: 0 0 12px var(--brand);
+}
+/* Now and then a comet crosses the sky, from the top right down to the left in both languages. */
+@keyframes comet {
+  0%, 82% { opacity: 0; translate: 0 0; }
+  84% { opacity: 1; }
+  100% { opacity: 0; translate: -60vw 30vh; }
+}
+.comet {
+  position: absolute; top: 8%; right: 5%; width: 120px; height: 2px; rotate: -27deg;
+  background: linear-gradient(90deg, #fff, transparent); border-radius: 9999px;
+  animation: comet 11s ease-in 3s infinite both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .star, .orbit, .comet { animation: none; }
+  .star { opacity: 0.6; }
+  .comet { display: none; }
 }

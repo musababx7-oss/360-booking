@@ -1,5 +1,6 @@
 // An in-memory PostgreSQL (PGlite) with the real migrations, so tests hit the real constraints and triggers.
 import fs from "node:fs";
+import type { AssistantRunner } from "../src/server/assistant/runner";
 import os from "node:os";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
@@ -26,7 +27,7 @@ export function testFeatures(): FeatureDeps & { dpay: StubDpayProvider } {
   };
 }
 
-export async function setup() {
+export async function setup(opts: { assistant?: AssistantRunner } = {}) {
   const client = new PGlite({ extensions: { btree_gist } });
   const dir = path.resolve(__dirname, "../db/migrations");
   for (const f of fs.readdirSync(dir).filter((x) => x.endsWith(".sql")).sort()) {
@@ -82,7 +83,7 @@ export async function setup() {
   // The clock starts at NOW; tests that need time to pass call setNow.
   const clock = { now: NOW };
   const features = testFeatures();
-  const app = createApp({ db, getUser, now: () => clock.now, features });
+  const app = createApp({ db, getUser, now: () => clock.now, features, assistant: opts.assistant });
 
   async function call(method: string, url: string, user?: string, body?: unknown, headers: Record<string, string> = {}) {
     const raw = typeof body === "string" || body instanceof Uint8Array;

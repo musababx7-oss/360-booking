@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
   allowedDevOrigins: lanHosts,
   cacheComponents: true,
   partialPrefetching: true,
+  // The Claude assistant starts the Agent SDK's own Claude Code process; keep the package out of the bundle.
+  serverExternalPackages: ["@anthropic-ai/claude-agent-sdk"],
+  // The assistant button sits bottom-left (the end side in Arabic); keep the dev tools button out of its way.
+  devIndicators: { position: "bottom-right" },
 };
 
 export default nextConfig;

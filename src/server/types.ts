@@ -1,5 +1,6 @@
 import type { PgDatabase } from "drizzle-orm/pg-core";
 import type * as schema from "@db/schema";
+import type { AssistantRunner } from "./assistant/runner";
 import type { FeatureDeps } from "./lib/features";
 
 // Works with node-postgres in production and PGlite in tests.
@@ -26,6 +27,8 @@ export type Deps = {
   now?: () => Date;
   /** Keys and providers for attendance, identity and payments. Without them those routes answer 503. */
   features?: FeatureDeps;
+  /** Runs the Claude assistant. Without it the assistant answers 503 (tests pass a fake). */
+  assistant?: AssistantRunner;
 };
 
 export type AppEnv = {
@@ -34,5 +37,6 @@ export type AppEnv = {
     user: SessionUser | null;
     now: () => Date;
     features: FeatureDeps | undefined;
+    assistant: AssistantRunner | undefined;
   };
 };

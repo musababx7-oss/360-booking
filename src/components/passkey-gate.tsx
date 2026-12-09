@@ -3,6 +3,7 @@
 import { useSyncExternalStore } from "react";
 import { ShieldAlertIcon } from "lucide-react";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
+import { useT } from "@/components/lang";
 import { passkeyBlocker } from "@/lib/passkey";
 
 const noSubscribe = () => () => {};
@@ -12,10 +13,11 @@ export function usePasskeyBlocker() {
 }
 
 export function PasskeyBlocked({ reason }: { reason: string }) {
+  const t = useT();
   return (
     <Alert>
       <ShieldAlertIcon />
-      <AlertTitle>لا يمكن استعمال البصمة هنا</AlertTitle>
+      <AlertTitle>{t("لا يمكن استعمال البصمة هنا", "Fingerprint can't be used here")}</AlertTitle>
       <AlertDescription>{reason}</AlertDescription>
     </Alert>
   );

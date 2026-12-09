@@ -1,5 +1,6 @@
 import { db } from "@db/client";
 import { createApp } from "./app";
+import { agentSdkRunner } from "./assistant/runner";
 import { auth } from "./auth";
 import { featuresFromEnv } from "./lib/features";
 import type { SessionUser } from "./types";
@@ -7,6 +8,7 @@ import type { SessionUser } from "./types";
 export const api = createApp({
   db,
   features: featuresFromEnv(process.env),
+  assistant: process.env.ASSISTANT_DISABLED === "1" ? undefined : agentSdkRunner(),
   getUser: async (headers) => {
     const session = await auth.api.getSession({ headers });
     if (!session) return null;

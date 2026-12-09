@@ -123,11 +123,17 @@ export const Settings = z
     offlineMaxAgeMin: z.int().min(1).max(7 * 24 * 60).nullable().openapi({ description: "Oldest offline event accepted; null = same local day only" }),
     strikeExpiryDays: z.int().min(1).max(3650).nullable().openapi({ description: "Confirmed strikes older than this stop counting; null = never" }),
     subPayHoldMin: z.int().min(1).max(30 * 24 * 60).openapi({ description: "Time to pay for an unpaid subscription" }),
+    assistantMembers: z.boolean().openapi({ description: "The Claude assistant is on for members" }),
+    assistantReception: z.boolean().openapi({ description: "The Claude assistant is on for reception" }),
+    assistantManager: z.boolean().openapi({ description: "The Claude assistant is on for the manager" }),
+    assistantDailyMember: z.int().min(0).max(10000).openapi({ description: "Assistant messages one member may send a day (0 = none)" }),
+    assistantDailyStaff: z.int().min(0).max(10000).openapi({ description: "Assistant messages one staff account may send a day (0 = none)" }),
   })
   .openapi("Settings");
 /** First-time setup: the newer settings may be left out and take their database defaults. */
 export const SettingsCreate = Settings.partial({
   releaseSeats: true, passUnlockMin: true, checkinEarlyMin: true, offlineMaxAgeMin: true, strikeExpiryDays: true, subPayHoldMin: true,
+  assistantMembers: true, assistantReception: true, assistantManager: true, assistantDailyMember: true, assistantDailyStaff: true,
 });
 export const SettingsUpdate = Settings.partial().refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field").openapi("SettingsUpdate");
 

@@ -50,6 +50,13 @@
       "when": 1796830076042,
       "tag": "0006_drop_national_id_audit",
       "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "7",
+      "when": 1796830354965,
+      "tag": "0007_assistant",
+      "breakpoints": true
     }
   ]
 }

@@ -103,6 +103,12 @@ export const settings = pgTable(
     strikeExpiryDays: integer(), // confirmed strikes older than this stop counting; null = never
     minVisitSeconds: integer().notNull().default(60), // an out this soon after the in is a double scan, not a check-out
     subPayHoldMin: integer().notNull().default(15), // pay-by of an unpaid subscription (payHoldMin is for rooms)
+    // The Claude assistant: on or off per area, and how many messages one account may send a day.
+    assistantMembers: boolean().notNull().default(true),
+    assistantReception: boolean().notNull().default(true),
+    assistantManager: boolean().notNull().default(true),
+    assistantDailyMember: integer().notNull().default(30),
+    assistantDailyStaff: integer().notNull().default(200),
     updatedAt: updatedAt(),
   },
   (t) => [
@@ -111,7 +117,7 @@ export const settings = pgTable(
       "settings_values_valid",
       sql`${t.releaseAfterMin} > 0 AND ${t.restoreWindowMin} >= 0 AND ${t.payHoldMin} > 0
           AND ${t.extraPagePrice} >= 0 AND ${t.extraRoomHourPrice} >= 0 AND ${t.suspensionDays} > 0
-          AND ${t.passUnlockMin} > 0 AND ${t.checkinEarlyMin} >= 0 AND ${t.subPayHoldMin} > 0 AND ${t.minVisitSeconds} > 0
+          AND ${t.passUnlockMin} > 0 AND ${t.assistantDailyMember} >= 0 AND ${t.assistantDailyStaff} >= 0 AND ${t.checkinEarlyMin} >= 0 AND ${t.subPayHoldMin} > 0 AND ${t.minVisitSeconds} > 0
           AND (${t.offlineMaxAgeMin} IS NULL OR ${t.offlineMaxAgeMin} > 0)
           AND (${t.strikeExpiryDays} IS NULL OR ${t.strikeExpiryDays} > 0)`,
     ),
