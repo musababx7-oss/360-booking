@@ -1,6 +1,7 @@
 // Who may come in, and the visit record: one admission rule for NFC, QR, guest pass, manual and offline check-ins.
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from "drizzle-orm";
 import * as s from "@db/schema";
+import { photoKeys } from "./photos";
 import { closeStaleVisits } from "../worker/jobs";
 import { ApiError, pgError } from "./errors";
 import { isSuspended, localDate, openingWindow } from "./rules";
@@ -39,7 +40,7 @@ export type CheckinResult = {
   autoBookedSeat: boolean;
   /** Set when the visit was flagged for the manager instead of refused (offline sync, override). */
   needsReview?: string;
-  user: { id: string; name: string; photoKey: string | null; nationalIdLast4: string | null; passkeySynced: boolean | null };
+  user: { id: string; name: string; photoKey: string | null; passkeySynced: boolean | null };
 };
 
 type Entitlement = { bookingId: string | null; subscriptionId: string | null; autoBookedSeat: boolean };
@@ -134,7 +135,7 @@ export async function admit(tx: Tx, i: AdmitInput): Promise<CheckinResult> {
     const [d] = await tx.select({ synced: s.attendanceDevices.credentialBackedUp }).from(s.attendanceDevices).where(eq(s.attendanceDevices.id, i.attendanceDeviceId));
     passkeySynced = d?.synced ?? null;
   }
-  const who = { id: user.id, name: user.name, photoKey: user.photoKey, nationalIdLast4: user.nationalIdLast4, passkeySynced };
+  const who = { id: user.id, name: user.name, photoKey: (await photoKeys(tx, user.id))[0] ?? null, passkeySynced };
   const base = { result: "granted" as const, user: who, autoBookedSeat: false };
 
   await closeStaleVisits(tx, user.id, i.at); // R8 step 0

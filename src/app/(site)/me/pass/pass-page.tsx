@@ -86,7 +86,7 @@ export function PassPage() {
 
   if (state === "no_device") {
     return (
-      <AuthCard title="فعّل هاتفك أولًا" description="بطاقة الدخول تعمل على هاتف واحد مفعّل. اطلب من الاستقبال رابط التفعيل وافتحه على هذا الهاتف.">
+      <AuthCard title="فعّل هاتفك أولًا" description="بطاقة الدخول تعمل على هاتف واحد مفعّل. أرسل صورتك من صفحة حسابي، ثم اطلب من الاستقبال رابط التفعيل وافتحه على هذا الهاتف.">
         <SmartphoneIcon className="mx-auto size-16 text-primary" aria-hidden />
       </AuthCard>
     );

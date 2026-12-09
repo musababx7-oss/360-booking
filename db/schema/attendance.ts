@@ -143,7 +143,7 @@ export const auditLog = pgTable(
   (t) => [
     check(
       "audit_log_action",
-      sql`${t.action} IN ('create', 'update', 'delete', 'view_national_id', 'manual_checkin')`,
+      sql`${t.action} IN ('create', 'update', 'delete', 'manual_checkin')`,
     ),
     index("audit_log_entity_idx").on(t.entity, t.entityId),
   ],

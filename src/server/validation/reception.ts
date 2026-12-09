@@ -13,7 +13,6 @@ export const TodayItem = z
     user: z.object({
       id: z.string(),
       name: z.string(),
-      nationalIdLast4: z.string().nullable().openapi({ description: "Reception never sees the full ID number" }),
       photoKey: z.string().nullable(),
     }),
   })
@@ -46,7 +45,6 @@ export const Me = z
     role: z.enum(["subscriber", "guest", "reception", "manager"]),
     status: z.enum(["active", "suspended"]),
     otpChannel: z.enum(["whatsapp", "sms"]),
-    nationalIdLast4: z.string().nullable(),
   })
   .openapi("Me");
 
@@ -55,9 +53,10 @@ export const CurrentShift = z.object({ shift: Shift.nullable(), cashTotal: z.num
 
 export const ReceptionUser = z.object({
   user: z.object({
-    id: z.string(), name: z.string(), email: z.string(), phoneNumber: z.string().nullable(), nationalIdLast4: z.string().nullable(),
+    id: z.string(), name: z.string(), email: z.string(), phoneNumber: z.string().nullable(),
     photoKey: z.string().nullable(), status: z.enum(["active", "suspended"]), hasActiveDevice: z.boolean(),
   }),
+  photoKeys: z.array(z.string()).openapi({ description: "Every photo the member sent, newest first" }),
   subscriptions: z.array(z.object({
     id: z.uuid(), planName: z.string(), startsAt: z.date(), endsAt: z.date(), status: z.string(), amountDue: z.number(), payBy: z.date().nullable(),
   })),

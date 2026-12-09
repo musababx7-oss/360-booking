@@ -15,6 +15,7 @@ import { PayPanel } from "@/components/pay-panel";
 import { api } from "@/lib/api";
 import { localDay, money, time } from "@/lib/format";
 import type { Availability, Booking, Space, Subscription } from "@/lib/types";
+import { useToday } from "@/components/use-today";
 import { BookingError } from "./booking-error";
 
 type Balance = { roomMinutes: { left: number } };
@@ -38,7 +39,10 @@ const durationText = (m: number) => (m % 60 === 0 ? `${m / 60} ساعة` : `${m}
 
 export function RoomBooking() {
   const router = useRouter();
-  const [date, setDate] = useState(localDay());
+  // The date starts as today in the browser; while the page is prerendered there is no date yet.
+  const today = useToday();
+  const [pickedDate, setDate] = useState<string | null>(null);
+  const date = pickedDate ?? today ?? "";
   const [day, setDay] = useState<{ date: string; avail: Availability | null } | null>(null);
   const avail = day?.date === date ? day.avail : null;
   const closed = day?.date === date && day.avail === null;
@@ -60,6 +64,7 @@ export function RoomBooking() {
   }, []);
 
   useEffect(() => {
+    if (!date) return;
     api<Availability>(`/availability?date=${date}&kind=room`).then((a) => setDay({ date, avail: a }), () => setDay({ date, avail: null }));
   }, [date]);
 
@@ -132,7 +137,7 @@ export function RoomBooking() {
       {error !== null && <BookingError error={error} />}
       <Field>
         <FieldLabel htmlFor="room-date">اليوم</FieldLabel>
-        <Input id="room-date" type="date" min={localDay()} value={date} onChange={(e) => setDate(e.target.value)} dir="ltr" />
+        <Input id="room-date" type="date" min={today ?? undefined} value={date} onChange={(e) => setDate(e.target.value)} dir="ltr" />
         <FieldDescription>{closed ? "المساحة مغلقة في هذا اليوم." : avail ? `من ${time(avail.opensAt)} إلى ${time(avail.closesAt)}` : "…"}</FieldDescription>
       </Field>
 

@@ -1,31 +1,23 @@
-// National ID (sealed, shown in full only to the manager and the owner, every full view audited), ID photo, user search.
+// Who is who at the door: the member's own face photos and the reception search. No national ID is kept (user's decision, 2026-12-09).
+// Photos are append-only: the member sends one, may add more, can never change or remove one, and never sees them; staff do.
 import { randomUUID } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { createRoute, z } from "@hono/zod-openapi";
-import { and, eq, ilike, or, sql } from "drizzle-orm";
+import { count, eq, ilike, or, sql } from "drizzle-orm";
 import * as s from "@db/schema";
-import { hmac, open, seal } from "../lib/crypto";
 import { ApiError } from "../lib/errors";
 import { features } from "../lib/features";
-import { body, errors, json, router } from "../lib/router";
+import { latestPhotoKey } from "../lib/photos";
+import { errors, json, router } from "../lib/router";
 import { withActor } from "../lib/tx";
 import { requireRole } from "../middleware/auth";
-import type { Tx } from "../types";
-import { UserIdParam } from "../validation/payments";
+import type { Db, Tx } from "../types";
 
-const staffOnly = [requireRole("reception")]; // recording identity and searching members is a desk job
-// Only the manager may correct an ID already on file (R10), so this one route stays open to the manager.
-const setIdentity = [requireRole("reception", "manager")];
+const staffOnly = [requireRole("reception")]; // searching members is a desk job
 const MAX_PHOTO = 2 * 1024 * 1024;
-
-/** Keyed hash of a national ID, so the same number cannot sit on two accounts without storing it in the clear (R10). */
-export const nationalIdHash = (key: Buffer, nationalId: string) =>
-  hmac(hmac(key, Buffer.from("national-id-hmac")), Buffer.from(nationalId)).toString("hex");
-
-async function audit(tx: Tx, actorId: string, entityId: string, action: "update" | "view_national_id", after: Record<string, unknown> | null) {
-  await tx.insert(s.auditLog).values({ actorId, entity: "user", entityId, action, after });
-}
+/** Enough for a new haircut or glasses, without turning the account into a photo album. */
+export const MAX_PHOTOS = 5;
 
 /** The image type from its first bytes; the declared content type must match. */
 function imageType(b: Buffer): "png" | "jpg" | "webp" | null {
@@ -37,98 +29,61 @@ function imageType(b: Buffer): "png" | "jpg" | "webp" | null {
 const DECLARED: Record<string, "png" | "jpg" | "webp"> = { "image/png": "png", "image/jpeg": "jpg", "image/webp": "webp" };
 const MIME = { png: "image/png", jpg: "image/jpeg", webp: "image/webp" } as const;
 
-const NationalId = z.object({ nationalId: z.string().regex(/^[0-9]{12}$/, "Exactly 12 digits") }).openapi("NationalIdInput");
-const NationalIdView = z.object({ nationalId: z.string().nullable(), last4: z.string() }).openapi("NationalIdView");
 const PhotoKeyParam = z.object({ key: z.string().openapi({ param: { name: "key", in: "path" } }) });
 const SearchQuery = z.object({ q: z.string().trim().min(2).max(100).openapi({ param: { name: "q", in: "query" } }) });
+const PhotoCount = z.object({ count: z.int(), max: z.int() }).openapi("PhotoCount");
 const UserHit = z.object({
-  id: z.string(), name: z.string(), email: z.string(), phoneNumber: z.string().nullable(), nationalIdLast4: z.string().nullable(),
-  photoKey: z.string().nullable(), status: z.enum(["active", "suspended"]), hasActiveDevice: z.boolean(),
+  id: z.string(), name: z.string(), email: z.string(), phoneNumber: z.string().nullable(),
+  photoKey: z.string().nullable().openapi({ description: "The newest photo" }), status: z.enum(["active", "suspended"]), hasActiveDevice: z.boolean(),
 }).openapi("UserHit");
+
+async function photoCount(db: Db | Tx, userId: string) {
+  const [r] = await db.select({ n: count() }).from(s.userPhotos).where(eq(s.userPhotos.userId, userId));
+  return r.n;
+}
 
 export const identityRoutes = router()
   .openapi(
-    createRoute({ method: "get", path: "/users/{id}/national-id", tags: ["Identity"],
-      summary: "The national ID: in full for the manager or the owner (audited), the last 4 digits for reception",
-      middleware: [requireRole()], request: { params: UserIdParam }, responses: { 200: json(NationalIdView), ...errors } }),
-    async (c) => {
-      const me = c.get("user")!;
-      const { id } = c.req.valid("param");
-      const staff = me.role === "reception" || me.role === "manager";
-      if (!staff && me.id !== id) throw new ApiError(404, "not_found", "User not found.");
-      const result = await withActor(c.get("db"), me.id, async (tx) => {
-        const [u] = await tx.select({ enc: s.user.nationalIdEnc, last4: s.user.nationalIdLast4 }).from(s.user).where(eq(s.user.id, id));
-        if (!u) throw new ApiError(404, "not_found", "User not found.");
-        if (!u.enc || !u.last4) throw new ApiError(404, "not_set", "No national ID is on file.");
-        if (me.role === "reception") return { nationalId: null, last4: u.last4 };
-        const nationalId = open(features(c).encryptionKey, Buffer.from(u.enc), id).toString("utf8");
-        await audit(tx, me.id, id, "view_national_id", null);
-        return { nationalId, last4: u.last4 };
-      });
-      return c.json(result, 200);
-    },
-  )
-  .openapi(
-    createRoute({ method: "put", path: "/reception/users/{id}/identity", tags: ["Identity"],
-      summary: "Set the national ID after checking the card. Reception sets it once; only the manager changes it",
-      middleware: setIdentity, request: { params: UserIdParam, ...body(NationalId) }, responses: { 200: json(z.object({ last4: z.string() })), ...errors } }),
+    createRoute({ method: "post", path: "/me/photos", tags: ["Identity"],
+      summary: "Send a face photo for reception (raw JPEG, PNG or WebP body, at most 2 MB). It cannot be changed or removed later",
+      middleware: [requireRole()], responses: { 201: json(PhotoCount, "Added"), ...errors } }),
     async (c) => {
       const me = c.get("user")!;
       const f = features(c);
-      const { id } = c.req.valid("param");
-      const { nationalId } = c.req.valid("json");
-      const last4 = nationalId.slice(-4);
-      await withActor(c.get("db"), me.id, async (tx) => {
-        const [u] = await tx.select({ enc: s.user.nationalIdEnc }).from(s.user).where(eq(s.user.id, id)).for("update");
-        if (!u) throw new ApiError(404, "not_found", "User not found.");
-        if (u.enc && me.role !== "manager") throw new ApiError(409, "already_set", "Only the manager can change a national ID.");
-        const hash = nationalIdHash(f.encryptionKey, nationalId);
-        const [taken] = await tx.select({ id: s.user.id }).from(s.user).where(and(eq(s.user.nationalIdHmac, hash), sql`${s.user.id} <> ${id}`));
-        if (taken) throw new ApiError(409, "national_id_in_use", "This national ID is already on another account.");
-        await tx.update(s.user).set({ nationalIdEnc: seal(f.encryptionKey, nationalId, id), nationalIdLast4: last4, nationalIdHmac: hash })
-          .where(eq(s.user.id, id));
-        await audit(tx, me.id, id, "update", { national_id_last4: last4 });
-      });
-      return c.json({ last4 }, 200);
-    },
-  )
-  .openapi(
-    createRoute({ method: "put", path: "/reception/users/{id}/photo", tags: ["Identity"],
-      summary: "Upload the ID photo shown at check-in: the raw image (JPEG, PNG or WebP, at most 2 MB) as the body",
-      middleware: staffOnly, request: { params: UserIdParam }, responses: { 200: json(z.object({ photoKey: z.string() })), ...errors } }),
-    async (c) => {
-      const me = c.get("user")!;
-      const f = features(c);
-      const { id } = c.req.valid("param");
       const declared = DECLARED[(c.req.header("content-type") ?? "").split(";")[0].trim().toLowerCase()];
       const bytes = Buffer.from(await c.req.arrayBuffer());
       if (bytes.length > MAX_PHOTO) throw new ApiError(422, "bad_image", "The photo must be at most 2 MB.");
       const kind = imageType(bytes);
       if (!declared || kind !== declared) throw new ApiError(422, "bad_image", "Send a JPEG, PNG or WebP image.");
-      const photoKey = `${randomUUID()}.${kind}`;
-      await withActor(c.get("db"), me.id, async (tx) => {
-        const [u] = await tx.select({ id: s.user.id }).from(s.user).where(eq(s.user.id, id)).for("update");
-        if (!u) throw new ApiError(404, "not_found", "User not found.");
+      const key = `${randomUUID()}.${kind}`;
+      const n = await withActor(c.get("db"), me.id, async (tx) => {
+        // Lock the member's row so two uploads at once cannot pass the limit together.
+        await tx.select({ id: s.user.id }).from(s.user).where(eq(s.user.id, me.id)).for("update");
+        const have = await photoCount(tx, me.id);
+        if (have >= MAX_PHOTOS) throw new ApiError(422, "photo_limit", `At most ${MAX_PHOTOS} photos.`, { max: MAX_PHOTOS });
         await fs.mkdir(f.photoDir, { recursive: true });
-        await fs.writeFile(path.join(f.photoDir, photoKey), bytes);
-        await tx.update(s.user).set({ photoKey }).where(eq(s.user.id, id));
-        await audit(tx, me.id, id, "update", { photo_key: photoKey }); // R10: every photo change is recorded
+        await fs.writeFile(path.join(f.photoDir, key), bytes);
+        await tx.insert(s.userPhotos).values({ userId: me.id, key });
+        return have + 1;
       });
-      return c.json({ photoKey }, 200);
+      return c.json({ count: n, max: MAX_PHOTOS }, 201);
     },
   )
   .openapi(
-    createRoute({ method: "get", path: "/photos/{key}", tags: ["Identity"], summary: "An ID photo (staff, or the person in it)",
-      middleware: [requireRole()], request: { params: PhotoKeyParam },
+    createRoute({ method: "get", path: "/me/photos/count", tags: ["Identity"], summary: "How many photos I have sent (never the photos themselves)",
+      middleware: [requireRole()], responses: { 200: json(PhotoCount), ...errors } }),
+    async (c) => c.json({ count: await photoCount(c.get("db"), c.get("user")!.id), max: MAX_PHOTOS }, 200),
+  )
+  .openapi(
+    createRoute({ method: "get", path: "/photos/{key}", tags: ["Identity"], summary: "A member's photo (reception and manager only)",
+      middleware: [requireRole("reception", "manager")], request: { params: PhotoKeyParam },
       responses: { 200: { description: "The image", content: { "image/*": { schema: z.any() } } }, ...errors } }),
     async (c) => {
-      const me = c.get("user")!;
       const f = features(c);
       const { key } = c.req.valid("param");
       if (!/^[0-9a-f-]{36}\.(png|jpg|webp)$/.test(key)) throw new ApiError(404, "not_found", "Photo not found.");
-      const [owner] = await c.get("db").select({ id: s.user.id }).from(s.user).where(eq(s.user.photoKey, key));
-      const staff = me.role === "reception" || me.role === "manager";
-      if (!owner || (!staff && owner.id !== me.id)) throw new ApiError(404, "not_found", "Photo not found.");
+      const [row] = await c.get("db").select({ id: s.userPhotos.id }).from(s.userPhotos).where(eq(s.userPhotos.key, key));
+      if (!row) throw new ApiError(404, "not_found", "Photo not found.");
       const file = await fs.readFile(path.join(f.photoDir, key)).catch(() => null);
       if (!file) throw new ApiError(404, "not_found", "Photo not found.");
       const ext = key.split(".").pop() as keyof typeof MIME;
@@ -143,11 +98,9 @@ export const identityRoutes = router()
       const like = `%${q.replace(/[\\%_]/g, (m) => `\\${m}`)}%`;
       const u = s.user;
       const hits = await c.get("db").select({
-        id: u.id, name: u.name, email: u.email, phoneNumber: u.phoneNumber, nationalIdLast4: u.nationalIdLast4, photoKey: u.photoKey,
-        status: u.status,
+        id: u.id, name: u.name, email: u.email, phoneNumber: u.phoneNumber, photoKey: latestPhotoKey(), status: u.status,
         hasActiveDevice: sql<boolean>`exists (select 1 from attendance_devices d where d.user_id = "user"."id" and d.revoked_at is null)`,
       }).from(u).where(or(ilike(u.name, like), ilike(u.email, like), ilike(u.phoneNumber, like))).orderBy(u.name).limit(20);
       return c.json(hits, 200);
     },
   );
-

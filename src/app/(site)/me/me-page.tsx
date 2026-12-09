@@ -13,6 +13,7 @@ import { api } from "@/lib/api";
 import { money } from "@/lib/format";
 import type { Booking, CreditStatement, Subscription } from "@/lib/types";
 import { BookingCard } from "./booking-card";
+import { MyPhotos } from "./my-photos";
 import { SubscriptionCard } from "./subscription-card";
 
 const LIVE: Booking["status"][] = ["pending_payment", "confirmed", "checked_in"];
@@ -57,6 +58,8 @@ export function MePage() {
           </CardContent>
         </Card>
       )}
+
+      <MyPhotos />
 
       <section className="flex flex-col gap-4" aria-labelledby="subs-h">
         <h2 id="subs-h" className="text-2xl">اشتراكاتي</h2>

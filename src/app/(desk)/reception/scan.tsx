@@ -10,7 +10,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { api, errorText } from "@/lib/api";
 import type { DeskCheckin } from "@/lib/types";
-import { Last4, PersonPhoto } from "./person";
+import { NoPhoto, PersonPhoto } from "./person";
 import { ReasonDialog } from "./reason-dialog";
 
 type Detector = { detect: (src: HTMLVideoElement) => Promise<{ rawValue: string }[]> };
@@ -93,7 +93,7 @@ export function Scan() {
                 <CardContent className="flex flex-col items-center gap-3 text-center">
                   <PersonPhoto name={outcome.r.user.name} photoKey={outcome.r.user.photoKey} size="lg" />
                   <p className="text-2xl font-bold">{outcome.r.user.name}</p>
-                  <Last4 last4={outcome.r.user.nationalIdLast4} />
+                  <NoPhoto photoKey={outcome.r.user.photoKey} />
                   <p className="flex items-center gap-2 text-lg font-bold text-success">
                     <CircleCheckIcon aria-hidden />{outcome.r.direction === "in" ? "دخول" : "خروج"}
                     {outcome.r.autoBookedSeat && " · حُجز له مقعد اليوم"}

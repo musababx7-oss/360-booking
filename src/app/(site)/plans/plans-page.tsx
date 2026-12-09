@@ -18,7 +18,8 @@ import { Spinner } from "@/components/ui/spinner";
 import { ApiError, api, errorText } from "@/lib/api";
 import { authClient } from "@/lib/auth-client";
 import { canBook } from "@/lib/roles";
-import { localDay, money } from "@/lib/format";
+import { money } from "@/lib/format";
+import { useToday } from "@/components/use-today";
 import type { Contract, Plan, Space, Subscription } from "@/lib/types";
 
 export function PlansPage() {
@@ -56,7 +57,10 @@ export function PlansPage() {
 }
 
 function BuyPlan({ plan, onDone }: { plan: Plan; onDone: () => void }) {
-  const [startDate, setStartDate] = useState(localDay());
+  // The date starts as today in the browser; while the page is prerendered there is no date yet.
+  const today = useToday();
+  const [pickedStartDate, setStartDate] = useState<string | null>(null);
+  const startDate = pickedStartDate ?? today ?? "";
   const [desks, setDesks] = useState<Space[]>([]);
   const [deskId, setDeskId] = useState<string>("");
   const [contract, setContract] = useState<Contract | null>(null);
@@ -116,7 +120,7 @@ function BuyPlan({ plan, onDone }: { plan: Plan; onDone: () => void }) {
         )}
         <Field>
           <FieldLabel htmlFor="start">{plan.kind === "daily" ? "اليوم" : "يبدأ في"}</FieldLabel>
-          <Input id="start" type="date" min={localDay()} value={startDate} onChange={(e) => setStartDate(e.target.value)} dir="ltr" />
+          <Input id="start" type="date" min={today ?? undefined} value={startDate} onChange={(e) => setStartDate(e.target.value)} dir="ltr" />
         </Field>
         {deskOffered && (
           <Field>

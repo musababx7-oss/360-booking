@@ -12,7 +12,7 @@ Every feature in my Day 3 PRD that the brief does not ask for, and where it live
 | Meeting-room rules: slot (30 or 60 min), min and max length, daily cap per person, hourly price | Columns on `spaces` (room rows only), checked by the API before insert |
 | Room hours and print pages in the plan, no roll-over, overage billed | `usage_entries`; balance = plan quota minus usage inside the subscription period. Reception enters print pages at `/reception` |
 | Lockers for Advanced and Ultimate | `lockers` + `subscriptions.locker_id`, same one-at-a-time constraint as desks |
-| Who sees the ID number | `user.national_id_enc` (encrypted) + `user.national_id_last4`. API rule: manager gets the full number, reception the last 4 digits, the subscriber only their own. Every full view writes an `audit_log` row |
+| Who is who at the door | No national ID is kept (user's decision, 2026-12-09). The member sends face photos to `user_photos` (append-only, at most 5, never shown back to them); reception compares the newest with the face. One verified phone = one account |
 | Platform account: email and phone, code by WhatsApp or SMS, the user picks the channel | Better Auth (`user`, `session`, `account`, `verification`) + `user.otp_channel`. The send hook calls the WhatsApp Cloud API or Resala |
 | Attendance check-in, separate from the account login: NFC on the phone, or a one-time QR that changes every 30 s | `checkin_points` (the NFC tag on the reception desk), `attendance_devices` (one phone per person), `access_events`, `visits`. Page `/t` opened by the tag, page `/me/pass` shows the QR. Each check-in is signed by the phone's attendance passkey |
 | A shared account cannot get in, even when a friend signs in with your password | Check-in needs the attendance passkey, not the password: a WebAuthn key created inside the phone when reception activates it, after checking the ID and taking the photo. It never leaves the phone's secure chip and unlocks only with the owner's fingerprint, face or phone PIN, so signing in to the account on another phone gives bookings but no check-in. A new phone means a new activation at reception, which revokes the old key. One active `attendance_devices` row per person; QR step used once (unique index); NFC counter must grow; one open `visits` row per person; photo on the reception screen |
@@ -145,9 +145,6 @@ erDiagram
         text role "subscriber, guest, reception, manager"
         text status "active or suspended"
         timestamptz suspended_until
-        bytea national_id_enc "encrypted"
-        text national_id_last4 "what reception sees"
-        text photo_key "file on the server"
         text guardian_name "under 18 only"
         text guardian_phone
         timestamptz guardian_consent_at
@@ -357,7 +354,7 @@ erDiagram
         text actor_id FK
         text entity
         text entity_id
-        text action "create, update, view_national_id, manual_checkin"
+        text action "create, update, delete, manual_checkin"
         jsonb before
         jsonb after
         timestamptz at

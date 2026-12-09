@@ -36,6 +36,20 @@
       "when": 1796664299881,
       "tag": "0004_features_rules",
       "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "7",
+      "when": 1796826545714,
+      "tag": "0005_identity_photos",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1796830076042,
+      "tag": "0006_drop_national_id_audit",
+      "breakpoints": true
     }
   ]
 }

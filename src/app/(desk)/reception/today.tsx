@@ -12,7 +12,7 @@ import { time } from "@/lib/format";
 import type { NowInside, TodayItem } from "@/lib/types";
 import { BookingStatus } from "../../(site)/me/status";
 import { CashDialog } from "./cash-dialog";
-import { Last4, PersonPhoto } from "./person";
+import { NoPhoto, PersonPhoto } from "./person";
 
 export function Today({ onOpenMember }: { onOpenMember: (userId: string) => void }) {
   const [items, setItems] = useState<TodayItem[] | null>(null);
@@ -57,7 +57,7 @@ export function Today({ onOpenMember }: { onOpenMember: (userId: string) => void
                   <PersonPhoto name={b.user.name} photoKey={b.user.photoKey} />
                   <span className="flex flex-col">
                     <span className="font-bold">{b.user.name}</span>
-                    <Last4 last4={b.user.nationalIdLast4} />
+                    <NoPhoto photoKey={b.user.photoKey} />
                   </span>
                 </button>
                 <span className="flex items-center gap-1.5 text-sm text-muted-foreground">

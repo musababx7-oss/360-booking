@@ -2,6 +2,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, asc, count, eq, gt, inArray, isNull, lt, sql } from "drizzle-orm";
 import * as s from "@db/schema";
+import { latestPhotoKey, photoKeys } from "../lib/photos";
 import { ApiError } from "../lib/errors";
 import { body, errors, json, router } from "../lib/router";
 import { amountPaid, localDate, TZ } from "../lib/rules";
@@ -44,20 +45,20 @@ async function shiftCash(q: Db | Tx, shiftId: string) {
 
 export const receptionRoutes = router()
   .openapi(
-    createRoute({ method: "get", path: "/me", tags: ["Account"], summary: "My profile (never the full ID number)",
+    createRoute({ method: "get", path: "/me", tags: ["Account"], summary: "My profile",
       middleware: [requireRole()], responses: { 200: json(Me), ...errors } }),
     async (c) => {
       const me = c.get("user")!;
       const [u] = await c.get("db").select({
         id: s.user.id, name: s.user.name, email: s.user.email, phoneNumber: s.user.phoneNumber, role: s.user.role,
-        status: s.user.status, otpChannel: s.user.otpChannel, nationalIdLast4: s.user.nationalIdLast4,
+        status: s.user.status, otpChannel: s.user.otpChannel,
       }).from(s.user).where(eq(s.user.id, me.id));
       return c.json(u, 200);
     },
   )
   .openapi(
     createRoute({ method: "get", path: "/reception/today", tags: ["Reception"],
-      summary: "Today's expected people with photo and the last 4 ID digits",
+      summary: "Today's expected people with their newest photo",
       middleware: staff, responses: { 200: json(z.array(TodayItem)), ...errors } }),
     async (c) => {
       const today = localDate(c.get("now")());
@@ -67,7 +68,7 @@ export const receptionRoutes = router()
         .select({
           bookingId: s.bookings.id, kind: s.bookings.kind, spaceName: s.spaces.name, startsAt: s.bookings.startsAt,
           endsAt: s.bookings.endsAt, status: s.bookings.status, paymentMethod: s.bookings.paymentMethod, price: s.bookings.price,
-          user: { id: s.user.id, name: s.user.name, nationalIdLast4: s.user.nationalIdLast4, photoKey: s.user.photoKey },
+          user: { id: s.user.id, name: s.user.name, photoKey: latestPhotoKey() },
         })
         .from(s.bookings)
         .innerJoin(s.spaces, eq(s.spaces.id, s.bookings.spaceId))
@@ -89,7 +90,7 @@ export const receptionRoutes = router()
     async (c) => {
       const db = c.get("db");
       const people = await db
-        .select({ visitId: s.visits.id, userId: s.user.id, name: s.user.name, photoKey: s.user.photoKey, checkinAt: s.visits.checkinAt })
+        .select({ visitId: s.visits.id, userId: s.user.id, name: s.user.name, photoKey: latestPhotoKey(), checkinAt: s.visits.checkinAt })
         .from(s.visits).innerJoin(s.user, eq(s.user.id, s.visits.userId))
         .where(isNull(s.visits.checkoutAt)).orderBy(asc(s.visits.checkinAt));
       const [cap] = await db.select({ n: count() }).from(s.spaces)
@@ -174,8 +175,8 @@ export const receptionRoutes = router()
       const { id } = c.req.valid("param");
       const now = c.get("now")();
       const [user] = await db.select({
-        id: s.user.id, name: s.user.name, email: s.user.email, phoneNumber: s.user.phoneNumber, nationalIdLast4: s.user.nationalIdLast4,
-        photoKey: s.user.photoKey, status: s.user.status,
+        id: s.user.id, name: s.user.name, email: s.user.email, phoneNumber: s.user.phoneNumber,
+        photoKey: latestPhotoKey(), status: s.user.status,
         hasActiveDevice: sql<boolean>`exists (select 1 from attendance_devices d where d.user_id = "user"."id" and d.revoked_at is null)`,
       }).from(s.user).where(eq(s.user.id, id));
       if (!user) throw new ApiError(404, "not_found", "User not found.");
@@ -195,6 +196,7 @@ export const receptionRoutes = router()
       const [inside] = await db.select({ id: s.visits.id }).from(s.visits).where(and(eq(s.visits.userId, id), isNull(s.visits.checkoutAt)));
       return c.json({
         user,
+        photoKeys: await photoKeys(db, id),
         subscriptions: await Promise.all(subs.map(async ({ price, ...x }) => ({
           ...x, amountDue: x.status === "pending_payment" ? Math.max(round2(price - (await amountPaid(db, { subscriptionId: x.id }))), 0) : 0,
         }))),

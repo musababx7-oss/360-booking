@@ -364,20 +364,17 @@ function sunTap(keyHex: string, uidHex: string, counter: number) {
 
 const PNG_1x1 = Buffer.from(
   "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==", "base64");
-let nidSeq = 0;
-const nextNationalId = () => `1199${String(10_000_000 + ++nidSeq).slice(-8)}`;
 
 function originOf(ctx: Ctx) {
   return (ctx.features?.webauthn?.origin as string | undefined) ?? "http://localhost:3000";
 }
-async function giveIdentity(ctx: Ctx, user: string, nationalId = nextNationalId()) {
-  must(await ctx.call("PUT", `/reception/users/${user}/identity`, "reception", { nationalId }), 200, "set national id");
-  must(await ctx.req("PUT", `/reception/users/${user}/photo`, "reception", new Uint8Array(PNG_1x1), { "content-type": "image/png" }), 200, "set photo");
-  return nationalId;
+/** The member sends a face photo of themselves (needed before their phone can be activated). */
+async function givePhoto(ctx: Ctx, user: string) {
+  must(await ctx.req("POST", "/me/photos", user, new Uint8Array(PNG_1x1), { "content-type": "image/png" }), 201, "send photo");
 }
 /** Reception activates the user's phone: a passkey from our software authenticator becomes the attendance device. */
-async function enrol(ctx: Ctx, user: string, opts: { identity?: boolean } = {}) {
-  if (opts.identity !== false) await giveIdentity(ctx, user);
+async function enrol(ctx: Ctx, user: string, opts: { photo?: boolean } = {}) {
+  if (opts.photo !== false) await givePhoto(ctx, user);
   const a = must(await ctx.call("POST", "/reception/activations", "reception", { userId: user }), 201, "activation");
   const o = must(await ctx.call("POST", "/attendance/activations/options", user, { token: a.body.token }), 200, "activation options");
   const auth = new SoftAuthenticator(originOf(ctx));
@@ -1222,114 +1219,79 @@ describe("F1-F4 worker jobs", () => {
 });
 
 // =====================================================================
-// F12 + S1: national ID, photo, user search
+// Identity: no national ID; append-only face photos the member sends and never sees; user search
 // =====================================================================
-describe("F12/S1 national ID access rules, photo and search", () => {
+describe("member photos (no national ID) and user search", () => {
   let ctx: Ctx;
   let u: string;
-  const NID = "119900123456";
+  const png = (b: Buffer = PNG_1x1) => new Uint8Array(b);
   beforeAll(async () => {
     ctx = await fsetup();
     u = await mkUser(ctx, { name: "Zainab Search" });
   });
 
-  const viewAudits = async (target: string) =>
-    (await rows(ctx, sql`select actor_id from audit_log where action = 'view_national_id' and entity_id = ${target}`));
-
-  it("[F12] reading an ID that is not set gives 404 not_set", async () => {
-    expectErr(await ctx.call("GET", `/users/${u}/national-id`, "manager"), 404, "not_set");
-  });
-
-  it("[S1] reception sets the national ID (12 digits); it is stored encrypted and audited by last 4 only", async () => {
-    expectStatus(await ctx.call("PUT", `/reception/users/${u}/identity`, "reception", { nationalId: "12345" }), 422);
-    expectStatus(await ctx.call("PUT", `/reception/users/${u}/identity`, "reception", { nationalId: "11990012345a" }), 422);
-    const r = await ctx.call("PUT", `/reception/users/${u}/identity`, "reception", { nationalId: NID });
-    expectStatus(r, 200);
-    expect(r.body).toEqual({ last4: "3456" });
-    const row = await dbUser(ctx, u);
-    expect(row.nationalIdLast4).toBe("3456");
-    expect(row.nationalIdEnc).toBeTruthy();
-    expect(Buffer.from(row.nationalIdEnc as Uint8Array).includes(Buffer.from(NID))).toBe(false);
-    const upd = await rows(ctx, sql`select after::text as a from audit_log where entity_id = ${u} and action = 'update' and after::text like '%3456%'`);
-    expect(upd.length).toBeGreaterThanOrEqual(1);
-    const leaks = await rows(ctx, sql`select count(*)::int as n from audit_log where coalesce(before::text,'') || coalesce(after::text,'') like ${"%" + NID + "%"}`);
-    expect(leaks[0].n).toBe(0);
-  });
-
-  it("[S1] reception cannot overwrite an ID (already_set); the manager can", async () => {
-    expectErr(await ctx.call("PUT", `/reception/users/${u}/identity`, "reception", { nationalId: "119900999999" }), 409, "already_set");
-    expectStatus(await ctx.call("PUT", `/reception/users/${u}/identity`, "manager", { nationalId: "119900654321" }), 200);
-    expectStatus(await ctx.call("PUT", `/reception/users/${u}/identity`, "manager", { nationalId: NID }), 200);
-    expect((await dbUser(ctx, u)).nationalIdLast4).toBe("3456");
-  });
-
-  it("[F12] the manager sees the full number and an audit_log row is written", async () => {
-    const before = (await viewAudits(u)).length;
-    const r = await ctx.call("GET", `/users/${u}/national-id`, "manager");
-    expectStatus(r, 200);
-    expect(r.body).toEqual({ nationalId: NID, last4: "3456" });
-    const after = await viewAudits(u);
-    expect(after.length).toBe(before + 1);
-    expect(after[after.length - 1].actor_id).toBe("manager");
-  });
-
-  it("[F12] reception sees only the last 4 and no audit row is written", async () => {
-    const before = (await viewAudits(u)).length;
-    const r = await ctx.call("GET", `/users/${u}/national-id`, "reception");
-    expectStatus(r, 200);
-    expect(r.body).toEqual({ nationalId: null, last4: "3456" });
-    expect((await viewAudits(u)).length).toBe(before);
-  });
-
-  it("[F12] the owner sees their own full number (audited); another subscriber gets 404", async () => {
-    const before = (await viewAudits(u)).length;
-    const r = await ctx.call("GET", `/users/${u}/national-id`, u);
-    expectStatus(r, 200);
-    expect(r.body.nationalId).toBe(NID);
-    expect((await viewAudits(u)).length).toBe(before + 1);
-    const other = await mkUser(ctx);
-    expectStatus(await ctx.call("GET", `/users/${u}/national-id`, other), 404);
-  });
-
-  it("[F12] GET /me still never shows the full number", async () => {
+  it("the national ID routes are gone and /me carries no ID field", async () => {
+    expect((await ctx.call("PUT", `/reception/users/${u}/identity`, "reception", { nationalId: "119900123456" })).status).toBe(404);
+    expect((await ctx.call("GET", `/users/${u}/national-id`, "manager")).status).toBe(404);
+    expect((await ctx.req("PUT", `/reception/users/${u}/photo`, "reception", png(), { "content-type": "image/png" })).status).toBe(404);
     const me = await ctx.call("GET", "/me", u);
     expectStatus(me, 200);
-    expect(JSON.stringify(me.body)).not.toContain(NID);
-    expect(me.body.nationalIdLast4).toBe("3456");
+    expect(me.body).not.toHaveProperty("nationalIdLast4");
   });
 
-  it("[S1] photo upload stores the image; staff and the owner can read it privately, others cannot", async () => {
-    const bad = await ctx.req("PUT", `/reception/users/${u}/photo`, "reception", new Uint8Array(Buffer.from("not an image")), { "content-type": "image/png" });
-    expectErr(bad, 422, "bad_image");
-    const gif = await ctx.req("PUT", `/reception/users/${u}/photo`, "reception", new Uint8Array(Buffer.from("GIF89a....")), { "content-type": "image/gif" });
-    expect(gif.status).toBe(422);
-    const r = await ctx.req("PUT", `/reception/users/${u}/photo`, "reception", new Uint8Array(PNG_1x1), { "content-type": "image/png" });
-    expectStatus(r, 200);
-    const key = r.body.photoKey as string;
-    expect(key).toBeTruthy();
-    expect((await dbUser(ctx, u)).photoKey).toBe(key);
-    const got = await ctx.req("GET", `/photos/${key}`, "reception");
+  it("the member sends a photo; a bad, non-image or oversized file is refused", async () => {
+    expectErr(await ctx.req("POST", "/me/photos", u, png(Buffer.from("not an image")), { "content-type": "image/png" }), 422, "bad_image");
+    expect((await ctx.req("POST", "/me/photos", u, png(Buffer.from("GIF89a....")), { "content-type": "image/gif" })).status).toBe(422);
+    expect((await ctx.req("POST", "/me/photos", u, png(Buffer.concat([PNG_1x1, Buffer.alloc(2 * 1024 * 1024 + 10)])), { "content-type": "image/png" })).status).toBe(422);
+    const r = await ctx.req("POST", "/me/photos", u, png(), { "content-type": "image/png" });
+    expectStatus(r, 201);
+    expect(r.body).toEqual({ count: 1, max: 5 });
+    expect(JSON.stringify(r.body)).not.toMatch(/\.png/);
+  });
+
+  it("the member sees only how many photos they sent, never the photos", async () => {
+    const c = await ctx.call("GET", "/me/photos/count", u);
+    expectStatus(c, 200);
+    expect(c.body).toEqual({ count: 1, max: 5 });
+    const [row] = await rows(ctx, sql`select key from user_photos where user_id = ${u}`);
+    expect((await ctx.req("GET", `/photos/${row.key}`, u)).status).toBe(403);
+  });
+
+  it("reception and the manager see the photo privately; anyone else cannot", async () => {
+    const [row] = await rows(ctx, sql`select key from user_photos where user_id = ${u}`);
+    const got = await ctx.req("GET", `/photos/${row.key}`, "reception");
     expect(got.status).toBe(200);
     expect(Buffer.from(got.bytes).equals(PNG_1x1)).toBe(true);
     expect(got.headers.get("cache-control") ?? "").toContain("private");
-    expect((await ctx.req("GET", `/photos/${key}`, u)).status).toBe(200);
-    const other = await mkUser(ctx);
-    expect((await ctx.req("GET", `/photos/${key}`, other)).status).toBe(404);
-    expect((await ctx.req("GET", `/photos/../../package.json`, "manager")).status).toBe(404);
+    expect((await ctx.req("GET", `/photos/${row.key}`, "manager")).status).toBe(200);
+    expect((await ctx.req("GET", `/photos/${row.key}`, await mkUser(ctx))).status).toBe(403);
+    expect((await ctx.req("GET", "/photos/../../package.json", "reception")).status).toBe(404);
   });
 
-  it("[S1] a photo over 2 MB is refused", async () => {
-    const big = Buffer.concat([PNG_1x1, Buffer.alloc(2 * 1024 * 1024 + 10)]);
-    const r = await ctx.req("PUT", `/reception/users/${u}/photo`, "reception", new Uint8Array(big), { "content-type": "image/png" });
-    expect(r.status).toBe(422);
+  it("a sent photo can never be changed or removed, even directly in the database", async () => {
+    await expect(ctx.db.execute(sql`update user_photos set key = 'x.png' where user_id = ${u}`)).rejects.toThrow();
+    await expect(ctx.db.execute(sql`delete from user_photos where user_id = ${u}`)).rejects.toThrow();
   });
 
-  it("[S1] reception searches users by name with at least 2 characters; subscribers cannot", async () => {
+  it("the member may add more photos up to 5; staff get them newest first", async () => {
+    for (let i = 2; i <= 5; i++) expectStatus(await ctx.req("POST", "/me/photos", u, png(), { "content-type": "image/png" }), 201);
+    expectErr(await ctx.req("POST", "/me/photos", u, png(), { "content-type": "image/png" }), 422, "photo_limit");
+    const card = await ctx.call("GET", `/reception/users/${u}`, "reception");
+    expectStatus(card, 200);
+    const keys = card.body.photoKeys as string[];
+    expect(keys).toHaveLength(5);
+    const stored = await rows(ctx, sql`select key from user_photos where user_id = ${u} order by created_at desc, id desc`);
+    expect(keys).toEqual(stored.map((x) => x.key));
+    expect(card.body.user.photoKey).toBe(keys[0]);
+  });
+
+  it("reception searches users by name with at least 2 characters; subscribers cannot", async () => {
     const r = await ctx.call("GET", `/reception/users?q=${encodeURIComponent("zainab")}`, "reception");
     expectStatus(r, 200);
     const hit = (r.body as { id: string }[]).find((x) => x.id === u);
-    expect(hit).toMatchObject({ id: u, name: "Zainab Search", nationalIdLast4: "3456", status: "active", hasActiveDevice: false });
-    expect(JSON.stringify(r.body)).not.toContain(NID);
+    expect(hit).toMatchObject({ id: u, name: "Zainab Search", status: "active", hasActiveDevice: false });
+    expect(hit).not.toHaveProperty("nationalIdLast4");
+    expect((hit as unknown as { photoKey: string | null }).photoKey).toBeTruthy();
     expectStatus(await ctx.call("GET", "/reception/users?q=z", "reception"), 422);
     expectStatus(await ctx.call("GET", "/reception/users?q=zainab", u), 403);
   });
@@ -1411,23 +1373,23 @@ describe("F5 attendance device activation (passkey)", () => {
   let ctx: Ctx;
   beforeAll(async () => { ctx = await fsetup(); });
 
-  it("[F5] activation needs a national ID and a photo on file (identity_missing)", async () => {
+  it("[F5] activation needs a photo the member sent (photo_missing); no national ID is asked for", async () => {
     const u = await mkUser(ctx);
-    expectErr(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 422, "identity_missing");
+    expectErr(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 422, "photo_missing");
     expectErr(await ctx.call("POST", "/reception/activations", "reception", { userId: "nobody-here" }), 404, "not_found");
     expectStatus(await ctx.call("POST", "/reception/activations", u, { userId: u }), 403);
   });
 
   it("[F5] a suspended user cannot be activated", async () => {
     const u = await mkUser(ctx);
-    await giveIdentity(ctx, u);
+    await givePhoto(ctx, u);
     await ctx.db.update(s.user).set({ status: "suspended", suspendedUntil: new Date(NOW.getTime() + 86_400_000) }).where(eq(s.user.id, u));
     expectErr(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 403, "suspended");
   });
 
   it("[F5] activation token: 10 minutes, only its hash stored; options are for the named user only", async () => {
     const u = await mkUser(ctx);
-    await giveIdentity(ctx, u);
+    await givePhoto(ctx, u);
     const a = await ctx.call("POST", "/reception/activations", "reception", { userId: u });
     expectStatus(a, 201);
     expect(ms(a.body.expiresAt)).toBe(NOW.getTime() + 10 * MIN);
@@ -1447,7 +1409,7 @@ describe("F5 attendance device activation (passkey)", () => {
 
   it("[F5] verify registers the passkey as the active device; the token is single use", async () => {
     const u = await mkUser(ctx);
-    await giveIdentity(ctx, u);
+    await givePhoto(ctx, u);
     const a = must(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 201, "activation");
     const o = must(await ctx.call("POST", "/attendance/activations/options", u, { token: a.body.token }), 200, "options");
     const auth = new SoftAuthenticator(originOf(ctx));
@@ -1468,7 +1430,7 @@ describe("F5 attendance device activation (passkey)", () => {
 
   it("[F5] a response for another challenge or origin is refused (passkey_invalid)", async () => {
     const u = await mkUser(ctx);
-    await giveIdentity(ctx, u);
+    await givePhoto(ctx, u);
     const a = must(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 201, "activation");
     const o = must(await ctx.call("POST", "/attendance/activations/options", u, { token: a.body.token }), 200, "options");
     const wrongChallenge = new SoftAuthenticator(originOf(ctx)).register({ ...o.body, challenge: b64u(crypto.randomBytes(32)) });
@@ -1480,7 +1442,7 @@ describe("F5 attendance device activation (passkey)", () => {
 
   it("[F5] an expired activation token is refused", async () => {
     const u = await mkUser(ctx);
-    await giveIdentity(ctx, u);
+    await givePhoto(ctx, u);
     const a = must(await ctx.call("POST", "/reception/activations", "reception", { userId: u }), 201, "activation");
     ctx.setNow(new Date(NOW.getTime() + 11 * MIN));
     try {
@@ -1491,7 +1453,7 @@ describe("F5 attendance device activation (passkey)", () => {
   it("[F5] a new activation revokes the old device (replaced); only one is active", async () => {
     const u = await mkUser(ctx);
     const first = await enrol(ctx, u);
-    const second = await enrol(ctx, u, { identity: false });
+    const second = await enrol(ctx, u, { photo: false });
     const devs = await rows(ctx, sql`select id, revoked_at, revoked_reason from attendance_devices where user_id = ${u} order by activated_at, id`);
     expect(devs).toHaveLength(2);
     const old = devs.find((d) => d.id === first.deviceId)!;
@@ -1600,7 +1562,8 @@ describe("F6 NFC tap, passkey and check-in", () => {
     const r = await ctx.call("POST", "/checkins/nfc", alice, { challengeId: firstChallenge, clientEventId: crypto.randomUUID(), response: firstResponse });
     expectStatus(r, 200);
     expect(r.body).toMatchObject({ result: "granted", direction: "in", autoBookedSeat: true, user: { id: alice, name: "Alice NFC" } });
-    expect(r.body.user.nationalIdLast4).toMatch(/^\d{4}$/);
+    expect(r.body.user.photoKey).toBeNull(); // the member never gets photo keys
+    expect(r.body.user).not.toHaveProperty("nationalIdLast4");
     expect(r.body.visitId).toBeTruthy();
     expect(r.body.subscriptionId).toBeTruthy();
     const seat = await dbBooking(ctx, r.body.bookingId);
@@ -1691,7 +1654,7 @@ describe("F6 NFC tap, passkey and check-in", () => {
   });
 
   it("[F6][F13] after a new activation the old device is refused (device_revoked) and a strike is recorded automatically", async () => {
-    const newAuth = await enrol(ctx, alice, { identity: false });
+    const newAuth = await enrol(ctx, alice, { photo: false });
     const o = must(await ctx.call("POST", "/checkins/nfc/options", alice, tap()), 200, "options");
     expect(o.body.options.allowCredentials.map((c: { id: string }) => c.id)).toEqual([newAuth.id]);
     const r = await ctx.call("POST", "/checkins/nfc", alice, { challengeId: o.body.challengeId, clientEventId: crypto.randomUUID(), response: auth.sign(o.body.options) });

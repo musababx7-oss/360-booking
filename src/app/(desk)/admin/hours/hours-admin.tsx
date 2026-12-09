@@ -13,8 +13,9 @@ import { Spinner } from "@/components/ui/spinner";
 import { Switch } from "@/components/ui/switch";
 import { useLoad } from "@/components/use-load";
 import { api, errorText } from "@/lib/api";
-import { dateLong, localDay } from "@/lib/format";
+import { dateLong } from "@/lib/format";
 import { AdminTitle } from "../admin-shell";
+import { useToday } from "@/components/use-today";
 import { fullError } from "../form-bits";
 
 type Day = { weekday: number; closed: boolean; opensAt: string | null; closesAt: string | null };
@@ -80,7 +81,8 @@ function WeekForm({ initial, onSaved }: { initial: Day[]; onSaved: () => void })
 }
 
 function Holidays() {
-  const { data, reload } = useLoad<Holiday[]>(`/admin/holidays?from=${localDay()}`);
+  const today = useToday();
+  const { data, reload } = useLoad<Holiday[]>(today ? `/admin/holidays?from=${today}` : null);
   const [day, setDay] = useState("");
   const [reason, setReason] = useState("");
   const [pending, setPending] = useState(false);
@@ -118,7 +120,7 @@ function Holidays() {
         <div className="flex flex-wrap items-end gap-2">
           <Field className="w-44">
             <FieldLabel htmlFor="h-day">التاريخ</FieldLabel>
-            <Input id="h-day" type="date" dir="ltr" min={localDay()} value={day} onChange={(e) => setDay(e.target.value)} />
+            <Input id="h-day" type="date" dir="ltr" min={today ?? undefined} value={day} onChange={(e) => setDay(e.target.value)} />
           </Field>
           <Field className="min-w-40 flex-1">
             <FieldLabel htmlFor="h-reason">السبب</FieldLabel>

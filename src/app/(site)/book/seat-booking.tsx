@@ -13,12 +13,16 @@ import { Spinner } from "@/components/ui/spinner";
 import { api } from "@/lib/api";
 import { dateShort, localDay, time } from "@/lib/format";
 import type { Availability, Subscription } from "@/lib/types";
+import { useToday } from "@/components/use-today";
 import { BookingError } from "./booking-error";
 
 export function SeatBooking() {
   const router = useRouter();
   const [subs, setSubs] = useState<Subscription[] | null>(null);
-  const [date, setDate] = useState(localDay());
+  // The date starts as today in the browser; while the page is prerendered there is no date yet.
+  const today = useToday();
+  const [pickedDate, setDate] = useState<string | null>(null);
+  const date = pickedDate ?? today ?? "";
   const [subId, setSubId] = useState("");
   // The day the answer is for, so a stale answer is never shown for a new day.
   const [day, setDay] = useState<{ date: string; avail: Availability | null } | null>(null);
@@ -36,6 +40,7 @@ export function SeatBooking() {
   const chosenSub = usable.some((s) => s.id === subId) ? subId : usable[0]?.id ?? "";
 
   useEffect(() => {
+    if (!date) return;
     api<Availability>(`/availability?date=${date}&kind=seat`).then((a) => setDay({ date, avail: a }), () => setDay({ date, avail: null }));
   }, [date]);
 
@@ -70,7 +75,7 @@ export function SeatBooking() {
       {error !== null && <BookingError error={error} />}
       <Field>
         <FieldLabel htmlFor="seat-date">اليوم</FieldLabel>
-        <Input id="seat-date" type="date" min={localDay()} value={date} onChange={(e) => setDate(e.target.value)} dir="ltr" />
+        <Input id="seat-date" type="date" min={today ?? undefined} value={date} onChange={(e) => setDate(e.target.value)} dir="ltr" />
         <FieldDescription>
           {closed ? "المساحة مغلقة في هذا اليوم."
             : avail ? `من ${time(avail.opensAt)} إلى ${time(avail.closesAt)} · ${avail.seats?.free ?? 0} مقعد متاح من ${avail.seats?.total ?? 0}`

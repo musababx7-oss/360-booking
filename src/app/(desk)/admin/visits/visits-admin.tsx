@@ -10,8 +10,9 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { ToggleGroup, ToggleGroupItem } from "@/components/ui/toggle-group";
 import { useLoad } from "@/components/use-load";
 import { api } from "@/lib/api";
-import { localDay, time } from "@/lib/format";
+import { time } from "@/lib/format";
 import { ReasonDialog } from "../../reception/reason-dialog";
+import { useToday } from "@/components/use-today";
 import { AdminTitle } from "../admin-shell";
 
 type Visit = {
@@ -21,9 +22,12 @@ type Visit = {
 const CHECKOUT: Record<string, string> = { tap: "بالبطاقة", staff: "بالاستقبال", auto: "تلقائي" };
 
 export function VisitsAdmin() {
-  const [date, setDate] = useState(localDay());
+  // The date starts as today in the browser; while the page is prerendered there is no date yet.
+  const today = useToday();
+  const [pickedDate, setDate] = useState<string | null>(null);
+  const date = pickedDate ?? today ?? "";
   const [only, setOnly] = useState("review");
-  const { data, reload } = useLoad<Visit[]>(`/admin/visits?date=${date}${only === "review" ? "&needsReview=true" : ""}`);
+  const { data, reload } = useLoad<Visit[]>(date ? `/admin/visits?date=${date}${only === "review" ? "&needsReview=true" : ""}` : null);
   const [reviewing, setReviewing] = useState<Visit | null>(null);
 
   return (
@@ -35,7 +39,7 @@ export function VisitsAdmin() {
               <ToggleGroupItem value="review">للمراجعة</ToggleGroupItem>
               <ToggleGroupItem value="all">الكل</ToggleGroupItem>
             </ToggleGroup>
-            <Input type="date" dir="ltr" className="w-44" value={date} max={localDay()} onChange={(e) => setDate(e.target.value)} aria-label="اليوم" />
+            <Input type="date" dir="ltr" className="w-44" value={date} max={today ?? undefined} onChange={(e) => setDate(e.target.value)} aria-label="اليوم" />
           </div>
         } />
       <Card>

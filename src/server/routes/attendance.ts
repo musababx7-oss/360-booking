@@ -6,6 +6,7 @@ import {
 } from "@simplewebauthn/server";
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import * as s from "@db/schema";
+import { hasPhoto } from "../lib/photos";
 import { admit, knownEvent, recordRefusal, storeDenied, type AdmitInput } from "../lib/attendance";
 import { newToken, open, seal, sha256 } from "../lib/crypto";
 import { ApiError, pgError } from "../lib/errors";
@@ -48,7 +49,7 @@ const QrToken = z.object({ token: z.string(), step: z.number(), expiresAt: z.str
 const CheckinResult = z.object({
   result: z.literal("granted"), direction: z.enum(["in", "out"]), accessEventId: z.uuid(), visitId: z.uuid().nullable(),
   bookingId: z.uuid().nullable(), subscriptionId: z.uuid().nullable(), autoBookedSeat: z.boolean(), needsReview: z.string().optional(),
-  user: z.object({ id: z.string(), name: z.string(), photoKey: z.string().nullable(), nationalIdLast4: z.string().nullable(), passkeySynced: z.boolean().nullable() }),
+  user: z.object({ id: z.string(), name: z.string(), photoKey: z.string().nullable(), passkeySynced: z.boolean().nullable() }),
 }).openapi("CheckinResult");
 const SyncEvent = z.object({
   clientEventId: z.uuid(), userId: z.string().min(1).max(64), direction: z.enum(["in", "out"]),
@@ -136,7 +137,7 @@ export const attendanceRoutes = router()
       const db = c.get("db");
       const [u] = await db.select().from(s.user).where(eq(s.user.id, userId));
       if (!u) throw new ApiError(404, "not_found", "User not found.");
-      if (!u.nationalIdEnc || !u.photoKey) throw new ApiError(422, "identity_missing", "Record the national ID and the photo first.");
+      if (!(await hasPhoto(db, userId))) throw new ApiError(422, "photo_missing", "The member must send a photo of themselves first.");
       if (isSuspended(u, now)) throw new ApiError(403, "suspended", "This account is suspended.");
       const token = newToken();
       const expiresAt = new Date(now.getTime() + ACTIVATION_MIN * 60_000);
@@ -331,7 +332,8 @@ export const attendanceRoutes = router()
           userId: me.id, at: now, method: "nfc", live: true, checkinPointId: ch.checkinPointId, attendanceDeviceId: d.id, clientEventId,
         }));
       });
-      return c.json(result, 200);
+      // The member never gets photo keys: their photos are for reception only.
+      return c.json({ ...result, user: { ...result.user, photoKey: null } }, 200);
     },
   )
 

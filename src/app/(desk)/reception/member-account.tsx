@@ -36,6 +36,17 @@ export function MemberAccount({ userId, name }: { userId: string; name: string }
   if (!d) return <Skeleton className="h-32" />;
   return (
     <div className="flex flex-col gap-4">
+      {d.photoKeys.length > 0 && (
+        <div className="flex flex-col gap-2">
+          <span className="text-sm text-muted-foreground">صوره ({d.photoKeys.length})، الأحدث أولًا. قارنها بالوجه.</span>
+          <div className="flex flex-wrap gap-2">
+            {d.photoKeys.map((k, i) => (
+              // eslint-disable-next-line @next/next/no-img-element -- private, session-bound image from our own API
+              <img key={k} src={`/api/v1/photos/${k}`} alt={`صورة ${name} ${i + 1}`} className="size-24 rounded-lg object-cover ring-1 ring-border" />
+            ))}
+          </div>
+        </div>
+      )}
       <div className="flex flex-wrap items-center gap-3">
         {d.insideVisitId ? (
           <>

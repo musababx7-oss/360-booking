@@ -61,7 +61,7 @@ Rules for every feature:
 | R7 **Offline ordering** | An offline `out` whose `occurredAt` is earlier than the open visit's `checkin_at` → `needs_review` (it does not close a newer online visit). An offline `in` whose `occurredAt` is earlier than the user's latest `checkout_at` → `needs_review` | none |
 | R8 **admit()** | Step 0 closes the user's open visits from days that have already closed (`checkout_type='auto'`, at that day's closing time). The suspension check applies only to **in**, so a suspended user can still tap out. Rule (b), a desk holder, also needs today's opening window. **too_soon:** an **out** less than `settings.min_visit_seconds` after the visit's check-in → 409 `too_soon` (a double scan is not a check-out) | `settings.min_visit_seconds int not null default 60` |
 | R9 | Strike create and confirm lock the user row `FOR UPDATE`. On create, `level` is a **placeholder**: the level the strike would get if confirmed now. On confirm it is recomputed from the confirmed strikes whose `confirmed_at` is inside `strike_expiry_days` | none |
-| R10 | `national_id_hmac` = HMAC-SHA256(a key derived from `APP_ENCRYPTION_KEY`, the number), with a unique index. A number already used by another account → 409 `national_id_in_use`. The GCM seal uses the user id as **AAD**. Every photo change writes an audit row | `user.national_id_hmac text unique` |
+| R10 | ~~National ID hash~~ Removed 2026-12-09 with the national ID. One verified phone number is one account; photos are append-only in `user_photos` | `user_photos` |
 | R11 | Guests: rule (c) and the guest QR need the booking `confirmed` or `checked_in`. An owner cannot accept their own invite (409 `own_booking`). Invite create, accept and at-door add lock the booking row | none |
 | R12 **Lost webhooks** | For a pending DPay payment, `POST /payments/dpay/checkout` and `GET /payments/{id}` call `getSession` and apply the webhook logic first. The worker job `reconcile-dpay` runs **before** `expire-unpaid` and does the same for every pending DPay payment. Checkout never returns a pending row whose session is no longer `pending` | none |
 | R13 | Cancel, release and suspension-cancel expire the booking's pending extension in the same transaction. An extension is payable only while it is `pending_payment`, `pay_by > now`, and the booking is `confirmed` or `checked_in` | none |
@@ -89,7 +89,7 @@ The 19 features: **14 missing, 3 partial, 2 done.** The two supporting features 
 | F9 | Staff check-out | **done** | `POST /reception/visits/{id}/checkout` (`routes/reception.ts`) |
 | F10 | `POST /checkins/sync` (offline) | **missing** | `access_events.clientEventId` is unique and `visits.needsReview` exists. There is no endpoint |
 | F11 | DPay checkout and signed webhook | **missing** | Only the columns exist |
-| F12 | National ID access rules | **partial** | Only the last 4 digits are shown (`GET /me`, `GET /reception/today`). There is no encryption, no full view and no `view_national_id` audit row |
+| F12 | ~~National ID access rules~~ | **removed** | No national ID is kept (2026-12-09); see F12 + S1 below |
 | F13 | Sharing strikes | **missing** | The table exists. There is no endpoint |
 | F14 | Booking attendees and guest pass | **missing** | The table exists. There is no endpoint |
 | F15 | Contract versions and acceptance at purchase | **partial** | Purchase stamps the latest contract (`routes/subscriptions.ts:76-78, 109`). The client never names the version, and the manager has no endpoints |
@@ -97,7 +97,7 @@ The 19 features: **14 missing, 3 partial, 2 done.** The two supporting features 
 | F17 | Who is inside now | **done** | `GET /reception/now` (`routes/reception.ts`) |
 | F18 | **Account credit ledger** (new decision) | **missing** | No table. On cancel, `refundDue` is only returned in the response, never stored (`routes/bookings.ts`, cancel branch) |
 | F19 | **Online extend paid through DPay** (new decision) | **missing** | Refused today with `online_extend_unavailable` (`routes/bookings.ts`, extend branch) |
-| S1 | Set the national ID and photo; user search for reception | **missing** | Nothing writes `photo_key` or `national_id_*` |
+| S1 | Member-sent photos; user search for reception | **done** | `POST /me/photos`, `GET /reception/users` |
 | S2 | Check-in points management | **missing** | Seed rows only, with a `null` key |
 
 ---
@@ -123,7 +123,7 @@ Each job is a pure function `(db, now) => Promise<number>` (the number of rows c
 
 | Method and path | Role | Page | Request | Response | Errors |
 |---|---|---|---|---|---|
-| `POST /reception/activations` | R, M | `/reception` (activation) | `{ userId }` | 201 `{ activationId, token, expiresAt }`. The token is 32 random bytes in base64url; only its sha256 is stored. It expires in 10 min | 404; 422 `identity_missing` (no national ID or no photo on file); 403 `suspended` |
+| `POST /reception/activations` | R, M | `/reception` (activation) | `{ userId }` | 201 `{ activationId, token, expiresAt }`. The token is 32 random bytes in base64url; only its sha256 is stored. It expires in 10 min | 404; 422 `photo_missing` (the member has not sent a photo); 403 `suspended` |
 | `POST /attendance/activations/options` | any (the user named in the activation) | `/me/pass/activate` | `{ token }` | 200 `PublicKeyCredentialCreationOptionsJSON`. Options: `attestationType:'none'`; `authenticatorSelection: { authenticatorAttachment:'platform', residentKey:'preferred', userVerification:'required' }`; `excludeCredentials` = the active device | 404 (bad token); 403 `forbidden` (another account); 409 `activation_expired` or `activation_used` |
 | `POST /attendance/activations/verify` | same | same | `{ token, response: RegistrationResponseJSON }` | 201 `{ deviceId, activatedAt }` | the same, plus 422 `passkey_invalid` |
 | `GET /me/attendance-device` | any | `/me/pass` | none | 200 `{ active, deviceId, activatedAt }` | none |
@@ -178,7 +178,7 @@ After the passkey verifies, `passkey_sign_count` must grow unless both values ar
 ```
 { result: "granted", direction: "in" | "out", accessEventId, visitId,
   bookingId: uuid | null, subscriptionId: uuid | null, autoBookedSeat: boolean,
-  user: { id, name, photoKey, nationalIdLast4 } }
+  user: { id, name, photoKey (newest; null in the member's own NFC result), passkeySynced } }
 ```
 
 **Admission rule:** `admit(tx, { userId, at, method, ... })` in `lib/attendance.ts`:
@@ -313,17 +313,21 @@ DB changes:
 - Enum `payment_method` gains `credit`. The cash trigger is unchanged: it only polices `method='cash'`, so credit may pay cash bookings, online bookings, subscriptions, extensions and print.
 - Existing inserts in `reception.ts` and `bookings.ts` (the cash extend) set `purpose`.
 
-### F12: national ID access rules (with S1)
+### F12 + S1: member photos and user search (no national ID)
 
-`lib/crypto.ts` provides `seal` and `open` with AES-256-GCM (`iv 12 ‖ tag 16 ‖ ciphertext`), keyed by `APP_ENCRYPTION_KEY` (32 bytes, base64).
+**Decision (user, 2026-12-09):** no national ID is asked for or stored. Comparable places (study cafés, coworking spaces) use a verified phone plus a face photo; one verified phone number is one account. Migration `0005_identity_photos` dropped `national_id_enc`, `national_id_last4`, `national_id_hmac` and `photo_key`, and moved existing photos into `user_photos`. Old `audit_log` rows written before the change still hold the last 4 digits; the audit log is append-only and was not edited.
+
+Photos are **sent by the member** and **append-only**: a photo is never changed or removed (trigger `user_photos_no_update_delete`), the member may add another (at most 5), and the member never sees them. Staff see them to compare the face at the door.
 
 | Method and path | Role | Page | Request | Response | Errors |
 |---|---|---|---|---|---|
-| `GET /users/{id}/national-id` | M (anyone); R (anyone); S or G (own id only) | `/admin`, `/reception`, `/me` | none | M, or the owner viewing their own: 200 `{ nationalId, last4 }`, plus an `audit_log` row `action='view_national_id'` in the same transaction. R: 200 `{ nationalId: null, last4 }` and no audit row | 404 (S or G asking for another user); 404 `not_set` |
-| `PUT /reception/users/{id}/identity` | R, M | `/reception` | `{ nationalId }`, exactly 12 digits | 200 `{ last4 }`. Writes an audit row `update` with `after: { national_id_last4 }` | 409 `already_set` (R overwriting; only M may change it); 422 |
-| `PUT /reception/users/{id}/photo` | R, M | `/reception` | the raw body as `image/jpeg`, `image/png` or `image/webp`, ≤ 2 MB | 200 `{ photoKey }`. The file is written to `PHOTO_DIR/<uuid>.<ext>` | 422 `bad_image` |
-| `GET /photos/{key}` | R, M, or the owner | pages that show photos | none | 200 the bytes, with `cache-control: private` | 404 |
-| `GET /reception/users?q=` | R, M | `/reception` | `q` with 2 or more characters | 200 up to 20 `{ id, name, email, phoneNumber, nationalIdLast4, photoKey, status, hasActiveDevice }` | 422 |
+| `POST /me/photos` | any signed-in | `/me` | the raw body as `image/jpeg`, `image/png` or `image/webp`, ≤ 2 MB | 201 `{ count, max }`. Written to `PHOTO_DIR/<uuid>.<ext>`; the key is never returned | 422 `bad_image`, 422 `photo_limit` |
+| `GET /me/photos/count` | any signed-in | `/me` | none | 200 `{ count, max }` (never keys or images) | none |
+| `GET /photos/{key}` | R, M | pages that show photos | none | 200 the bytes, with `cache-control: private` | 403 (anyone else); 404 |
+| `GET /reception/users?q=` | R | `/reception` | `q` with 2 or more characters | 200 up to 20 `{ id, name, email, phoneNumber, photoKey (newest), status, hasActiveDevice }` | 422 |
+| `GET /reception/users/{id}` | R | `/reception` | none | 200 also carries `photoKeys`: every photo, newest first | 404 |
+
+Activation (`POST /reception/activations`) needs at least one photo: 422 `photo_missing`. The NFC check-in result returned to the member has `user.photoKey: null`.
 
 ### F13: sharing strikes
 

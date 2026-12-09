@@ -1,4 +1,4 @@
-// Encryption for secrets kept in the database (national ID, QR seed, NFC tag key) and one-time tokens.
+// Encryption for secrets kept in the database (QR seed, NFC tag key) and one-time tokens.
 import { createCipheriv, createDecipheriv, createHash, createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
 /** AES-256-GCM: iv (12) ‖ tag (16) ‖ ciphertext. `aad` ties the value to its row (e.g. the user id), so it cannot be copied to another. */

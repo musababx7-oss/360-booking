@@ -15,9 +15,10 @@ import { Spinner } from "@/components/ui/spinner";
 import { Textarea } from "@/components/ui/textarea";
 import { useLoad } from "@/components/use-load";
 import { api } from "@/lib/api";
-import { dateLong, localDay } from "@/lib/format";
+import { dateLong } from "@/lib/format";
 import type { Contract } from "@/lib/types";
 import { AdminTitle } from "../admin-shell";
+import { useToday } from "@/components/use-today";
 import { fullError } from "../form-bits";
 
 type Version = { id: string; version: number; effectiveFrom: string; createdAt: string; acceptedCount: number };
@@ -26,7 +27,10 @@ export function ContractsAdmin() {
   const versions = useLoad<Version[]>("/admin/contracts");
   const current = useLoad<Contract>("/contracts/current");
   const [body, setBody] = useState<string | null>(null);
-  const [from, setFrom] = useState(localDay());
+  // The date starts as today in the browser; while the page is prerendered there is no date yet.
+  const today = useToday();
+  const [pickedFrom, setFrom] = useState<string | null>(null);
+  const from = pickedFrom ?? today ?? "";
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [viewing, setViewing] = useState(false);
@@ -65,7 +69,7 @@ export function ContractsAdmin() {
             </Field>
             <Field className="w-48">
               <FieldLabel htmlFor="c-from">يسري من</FieldLabel>
-              <Input id="c-from" type="date" dir="ltr" min={localDay()} value={from} onChange={(e) => setFrom(e.target.value)} />
+              <Input id="c-from" type="date" dir="ltr" min={today ?? undefined} value={from} onChange={(e) => setFrom(e.target.value)} />
               <FieldDescription>من يشتري قبلها يوافق على النسخة الحالية.</FieldDescription>
             </Field>
             <Button className="self-start" onClick={publish} disabled={pending || !text.trim() || body === null}>{pending && <Spinner data-icon="inline-start" />}انشر النسخة</Button>
@@ -79,7 +83,7 @@ export function ContractsAdmin() {
                 <div key={v.id} className="flex flex-col gap-1 py-3">
                   <span className="flex items-center gap-2 font-bold">النسخة {v.version}
                     {current.data?.id === v.id && <Badge>سارية</Badge>}
-                    {v.effectiveFrom > localDay() && <Badge variant="secondary">قادمة</Badge>}
+                    {v.effectiveFrom > (today ?? "") && <Badge variant="secondary">قادمة</Badge>}
                   </span>
                   <span className="text-sm text-muted-foreground">من {dateLong(`${v.effectiveFrom}T12:00:00Z`)} · وافق عليها {v.acceptedCount}</span>
                 </div>

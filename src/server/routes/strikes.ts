@@ -2,6 +2,7 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import { and, desc, eq, gt, inArray, isNotNull, isNull, lt } from "drizzle-orm";
 import * as s from "@db/schema";
+import { latestPhotoKey } from "../lib/photos";
 import { cancelBooking } from "../lib/cancel";
 import { ApiError, pgError } from "../lib/errors";
 import { body, errors, json, router } from "../lib/router";
@@ -121,7 +122,7 @@ export const strikeRoutes = router()
     async (c) => {
       const { status, userId } = c.req.valid("query");
       const t = s.sharingStrikes;
-      const rows = await c.get("db").select({ st: t, name: s.user.name, photoKey: s.user.photoKey, at: s.accessEvents.occurredAt }).from(t)
+      const rows = await c.get("db").select({ st: t, name: s.user.name, photoKey: latestPhotoKey(), at: s.accessEvents.occurredAt }).from(t)
         .innerJoin(s.user, eq(s.user.id, t.userId))
         .leftJoin(s.accessEvents, eq(s.accessEvents.id, t.accessEventId))
         .where(and(

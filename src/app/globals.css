@@ -129,3 +129,27 @@
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; transition-duration: 0.01ms !important; }
 }
+
+/* FadeUp / Stagger (components/motion.tsx): rise into place, list items one after another. */
+@keyframes rise {
+  from { opacity: 0; transform: translateY(16px); }
+}
+.rise { animation: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.stagger > .rise:nth-child(2) { animation-delay: 60ms; }
+.stagger > .rise:nth-child(3) { animation-delay: 120ms; }
+.stagger > .rise:nth-child(4) { animation-delay: 180ms; }
+.stagger > .rise:nth-child(5) { animation-delay: 240ms; }
+.stagger > .rise:nth-child(n + 6) { animation-delay: 300ms; }
+@media (prefers-reduced-motion: reduce) {
+  .rise { animation: none; }
+}
+
+/* The home hero (components/hero.tsx): the red overlay opens from the right, then the words rise. */
+@keyframes hero-open { from { clip-path: inset(0 0 0 100%); } }
+@keyframes hero-up { from { opacity: 0; transform: translateY(32px); } }
+.hero-overlay { animation: hero-open 0.8s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.hero-word { animation: hero-up 0.5s cubic-bezier(0.22, 1, 0.36, 1) both; }
+.hero-rest { animation: rise 0.4s cubic-bezier(0.22, 1, 0.36, 1) both; }
+@media (prefers-reduced-motion: reduce) {
+  .hero-overlay, .hero-word, .hero-rest { animation: none; }
+}

@@ -3,7 +3,7 @@
 export type Me = {
   id: string; name: string; email: string; phoneNumber: string | null;
   role: "subscriber" | "guest" | "reception" | "manager"; status: "active" | "suspended";
-  otpChannel: "whatsapp" | "sms"; nationalIdLast4: string | null;
+  otpChannel: "whatsapp" | "sms";
 };
 
 export type Plan = {
@@ -48,20 +48,22 @@ export type CheckinResult = { result: "granted"; direction: "in" | "out"; autoBo
 export type TodayItem = {
   bookingId: string; kind: "seat" | "desk" | "room"; spaceName: string; startsAt: string; endsAt: string;
   status: Booking["status"]; paymentMethod: Booking["paymentMethod"]; amountDue?: number;
-  user: { id: string; name: string; nationalIdLast4: string | null; photoKey: string | null };
+  user: { id: string; name: string; photoKey: string | null };
 };
 export type NowInside = { inside: number; capacity: number; people: { visitId: string; userId: string; name: string; photoKey: string | null; checkinAt: string }[] };
 export type UserHit = {
-  id: string; name: string; email: string; phoneNumber: string | null; nationalIdLast4: string | null;
+  id: string; name: string; email: string; phoneNumber: string | null;
   photoKey: string | null; status: "active" | "suspended"; hasActiveDevice: boolean;
 };
 export type Shift = { id: string; staffId: string; openedAt: string; closedAt: string | null; expectedCash: number | null; countedCash: number | null; difference: number | null };
 export type DeskCheckin = CheckinResult & {
   accessEventId: string; needsReview?: string;
-  user: { id: string; name: string; photoKey: string | null; nationalIdLast4: string | null; passkeySynced: boolean | null };
+  user: { id: string; name: string; photoKey: string | null; passkeySynced: boolean | null };
 };
 export type MemberDetail = {
   user: UserHit;
+  /** Every photo the member sent, newest first (staff only). */
+  photoKeys: string[];
   subscriptions: { id: string; planName: string; startsAt: string; endsAt: string; status: Subscription["status"]; amountDue: number; payBy: string | null }[];
   bookings: { id: string; kind: Booking["kind"]; spaceName: string; startsAt: string; endsAt: string; status: Booking["status"]; paymentMethod: Booking["paymentMethod"]; amountDue: number }[];
   credit: number; insideVisitId: string | null;

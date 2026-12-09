@@ -66,7 +66,7 @@ export async function setup() {
   await db.insert(s.user).values([
     { id: "manager", name: "Manager", email: "m@test", role: "manager" },
     { id: "reception", name: "Reception", email: "r@test", role: "reception" },
-    { id: "alice", name: "Alice", email: "a@test", nationalIdLast4: "1234", ...verified },
+    { id: "alice", name: "Alice", email: "a@test", ...verified },
     { id: "bob", name: "Bob", email: "b@test", ...verified },
     { id: "carol", name: "Carol", email: "c@test", ...verified },
     { id: "minor", name: "Minor", email: "minor@test", dateOfBirth: "2012-05-01", ...verified },

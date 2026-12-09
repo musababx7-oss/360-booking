@@ -8,15 +8,15 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog";
-import { Field, FieldDescription, FieldGroup, FieldLabel } from "@/components/ui/field";
+import { Field, FieldLabel } from "@/components/ui/field";
 import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import { Spinner } from "@/components/ui/spinner";
-import { ApiError, api, arabicError, errorText } from "@/lib/api";
+import { api, errorText } from "@/lib/api";
 import { money, time } from "@/lib/format";
 import type { UserHit } from "@/lib/types";
 import { MemberAccount } from "./member-account";
-import { Last4, PersonPhoto } from "./person";
+import { NoPhoto, PersonPhoto } from "./person";
 import { ReasonDialog } from "./reason-dialog";
 
 export function MemberSearch({ picked, onPick }: { picked: UserHit | null; onPick: (u: UserHit | null) => void }) {
@@ -62,7 +62,6 @@ export function MemberSearch({ picked, onPick }: { picked: UserHit | null; onPic
 }
 
 function MemberCard({ user, onChanged }: { user: UserHit; onChanged: (u: UserHit) => void }) {
-  const [nid, setNid] = useState("");
   const [busy, setBusy] = useState<string | null>(null);
   const [activation, setActivation] = useState<{ url: string; expiresAt: string } | null>(null);
   const [manual, setManual] = useState<"in" | "out" | null>(null);
@@ -74,23 +73,6 @@ function MemberCard({ user, onChanged }: { user: UserHit; onChanged: (u: UserHit
   async function run<T>(key: string, f: () => Promise<T>) {
     setBusy(key);
     try { return await f(); } catch (e) { toast.error(errorText(e)); } finally { setBusy(null); }
-  }
-
-  const saveNid = () => run("nid", async () => {
-    const r = await api<{ last4: string }>(`/reception/users/${user.id}/identity`, { method: "PUT", body: { nationalId: nid } });
-    toast.success("حُفظ الرقم الوطني.");
-    setNid("");
-    onChanged({ ...user, nationalIdLast4: r.last4 });
-  });
-
-  async function uploadPhoto(file: File) {
-    await run("photo", async () => {
-      const res = await fetch(`/api/v1/reception/users/${user.id}/photo`, { method: "PUT", credentials: "include", headers: { "content-type": file.type }, body: file });
-      const data = await res.json();
-      if (!res.ok) throw new ApiError(res.status, data?.error?.code ?? "internal", arabicError(data?.error?.code ?? "internal"));
-      toast.success("حُفظت الصورة.");
-      onChanged({ ...user, photoKey: data.photoKey });
-    });
   }
 
   const activate = () => run("activate", async () => {
@@ -114,7 +96,7 @@ function MemberCard({ user, onChanged }: { user: UserHit; onChanged: (u: UserHit
           <CardTitle className="text-2xl">{user.name}</CardTitle>
           <CardDescription dir="ltr" className="text-end">{user.phoneNumber ?? "—"} · {user.email}</CardDescription>
           <div className="flex flex-wrap items-center gap-2">
-            <Last4 last4={user.nationalIdLast4} />
+            <NoPhoto photoKey={user.photoKey} />
             {user.status === "suspended" && <Badge variant="destructive">موقوف</Badge>}
             <Badge variant={user.hasActiveDevice ? "default" : "outline"}>{user.hasActiveDevice ? "هاتف مفعّل" : "لا يوجد هاتف مفعّل"}</Badge>
           </div>
@@ -124,28 +106,6 @@ function MemberCard({ user, onChanged }: { user: UserHit; onChanged: (u: UserHit
         <section className="flex flex-col gap-3">
           <h3 className="font-bold">الحساب</h3>
           <MemberAccount key={refreshKey} userId={user.id} name={user.name} />
-        </section>
-        <Separator />
-        <section className="flex flex-col gap-3">
-          <h3 className="font-bold">الهوية</h3>
-          <FieldGroup className="grid gap-4 md:grid-cols-2">
-            {!user.nationalIdLast4 && (
-              <Field>
-                <FieldLabel htmlFor="nid">الرقم الوطني (بعد التحقق من البطاقة)</FieldLabel>
-                <div className="flex gap-2">
-                  <Input id="nid" inputMode="numeric" dir="ltr" maxLength={12} value={nid} onChange={(e) => setNid(e.target.value.replace(/\D/g, ""))} />
-                  <Button onClick={saveNid} disabled={nid.length !== 12 || busy === "nid"}>{busy === "nid" && <Spinner data-icon="inline-start" />}احفظ</Button>
-                </div>
-                <FieldDescription>12 رقمًا. يُحفظ مشفرًا ولا يظهر بعدها إلا آخر 4 أرقام.</FieldDescription>
-              </Field>
-            )}
-            <Field>
-              <FieldLabel htmlFor="photo">صورة الهوية</FieldLabel>
-              <Input id="photo" type="file" accept="image/jpeg,image/png,image/webp" capture="user" disabled={busy === "photo"}
-                onChange={(e) => { const f = e.target.files?.[0]; if (f) void uploadPhoto(f); e.target.value = ""; }} />
-              <FieldDescription>تظهر عند كل دخول لتقارن الوجه بها.</FieldDescription>
-            </Field>
-          </FieldGroup>
         </section>
         <Separator />
         <section className="flex flex-col gap-3">

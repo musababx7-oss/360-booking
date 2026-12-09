@@ -5,7 +5,7 @@ import { HttpDpayProvider, type DpayProvider } from "./dpay";
 import type { AppEnv } from "../types";
 
 export type FeatureDeps = {
-  /** 32 bytes: seals national IDs, QR seeds and NFC tag keys. */
+  /** 32 bytes: seals QR seeds and NFC tag keys. */
   encryptionKey: Buffer;
   /** Signs guest-pass QRs. */
   guestPassKey: Buffer;
