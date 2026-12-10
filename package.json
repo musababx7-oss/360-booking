@@ -19,6 +19,7 @@
     "prepare": "node -e \"try{require('fs').statSync('.git');require('child_process').execSync('pnpm exec lefthook install',{stdio:'inherit'})}catch{}\"",
     "worker": "tsx src/server/worker/index.ts",
     "db:demo": "tsx db/seed-demo.ts",
+    "db:manager": "tsx db/create-manager.ts",
     "tunnel": "cloudflared tunnel --no-autoupdate --url http://localhost:3000"
   },
   "dependencies": {

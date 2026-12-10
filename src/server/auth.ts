@@ -8,6 +8,7 @@ import { eq } from "drizzle-orm";
 import { db } from "@db/client";
 import * as schema from "@db/schema";
 import { cookieLang, pickLang, tr, type Lang } from "../lib/i18n";
+import { sendMail } from "./lib/mail";
 
 // The code message in the language the user is using: the "lang" cookie, else the browser's language.
 const langOf = (h: Headers | undefined): Lang => pickLang(cookieLang(h?.get("cookie")), h?.get("accept-language"));
@@ -57,10 +58,13 @@ export const auth = betterAuth({
       otpLength: 6,
       expiresIn: 600,
       sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-        const text = otpMessage(langOf(ctx?.headers), otp, type === "forget-password");
-        // Needs an email provider (keys from the client); until then development prints the message.
-        if (process.env.NODE_ENV === "production") throw new Error("Sending email codes is not configured yet.");
-        console.info(`[dev] email (${type}) to ${email}: ${text}`);
+        const lang = langOf(ctx?.headers);
+        const reset = type === "forget-password";
+        await sendMail({
+          to: email,
+          subject: reset ? tr(lang, "استعادة كلمة المرور في فضاء 360", "Reset your 360 Space password") : tr(lang, "رمز التحقق في فضاء 360", "Your 360 Space verification code"),
+          text: otpMessage(lang, otp, reset),
+        });
       },
     }),
     // Members can also reset by phone: POST /api/auth/phone-number/request-password-reset, then /phone-number/reset-password.
