@@ -1,34 +1,16 @@
 // The hero: 360 Space is "فضاء", which also means outer space. Stars twinkle over the dark field, two small planets
 // orbit the brand rings, and the line under the title turns through what the space is for.
 // Then the red gradient opens and the title rises word by word.
-// Pure CSS (globals.css, "hero-*", "star", "orbit"), so it plays on first paint with no JavaScript. The twinkle
-// follows the GSAP approach (each star its own delay and duration, fading in and out forever), written as CSS.
+// Pure CSS (globals.css, "hero-*", "orbit"; the stars are components/starfield.tsx), so it plays on first paint with no JavaScript.
 // The rotating words and the button glow are daisyUI's text-rotate and aura, included on their own (globals.css).
 import type { CSSProperties } from "react";
 import Link from "next/link";
+import { Starfield } from "@/components/starfield";
+import { Planet } from "@/components/planet";
 import { Button } from "@/components/ui/button";
 import { tr, type Lang } from "@/lib/i18n";
 
 const at = (ms: number) => ({ animationDelay: `${ms}ms` }) as CSSProperties;
-
-/** A fixed seeded sequence, so the stars sit in the same places on the server and in the browser. */
-function seeded(seed: number) {
-  return () => {
-    seed = (seed + 0x6d2b79f5) | 0;
-    let x = Math.imul(seed ^ (seed >>> 15), 1 | seed);
-    x = (x + Math.imul(x ^ (x >>> 7), 61 | x)) ^ x;
-    return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
-  };
-}
-
-const rand = seeded(360);
-const STARS = Array.from({ length: 56 }, () => ({
-  x: rand() * 100,
-  y: rand() * 100,
-  size: rand() < 0.15 ? 3 : rand() < 0.5 ? 2 : 1,
-  delay: rand() * 6,
-  duration: 2 + rand() * 4,
-}));
 
 const PURPOSES = {
   ar: ["للعمل", "للدراسة", "للاجتماعات", "للإبداع"],
@@ -40,12 +22,7 @@ export function Hero({ lang }: { lang: Lang }) {
   return (
     <section className="relative isolate overflow-hidden bg-ink text-white">
       <div aria-hidden className="absolute inset-0 -z-20">
-        {STARS.map((s, i) => (
-          <span key={i} className="star" style={{
-            insetInlineStart: `${s.x}%`, top: `${s.y}%`, width: s.size, height: s.size,
-            animationDelay: `${s.delay}s`, animationDuration: `${s.duration}s`,
-          } as CSSProperties} />
-        ))}
+        <Starfield />
         {/* The brand rings are orbits now: a planet travels each one. */}
         <div className="brand-ring absolute -start-16 top-10 size-72 opacity-30">
           <span className="orbit" style={{ animationDuration: "28s" }}><span className="planet size-3" /></span>
@@ -56,7 +33,11 @@ export function Hero({ lang }: { lang: Lang }) {
         <span className="comet" />
       </div>
       <div aria-hidden className="hero-overlay brand-overlay absolute inset-0 -z-10" />
-      <div className="mx-auto flex min-h-[min(80dvh,640px)] max-w-6xl flex-col justify-center gap-6 px-4 py-20">
+      {/* The planet sits in the middle of the free half; on phones it stays faint behind the text. */}
+      <div aria-hidden className="hero-word pointer-events-none absolute top-1/2 end-[4%] -translate-y-1/2 opacity-30 md:end-[8%] md:opacity-100" style={at(300)}>
+        <Planet id="hero-planet" className="bp-float size-[min(80vw,360px)] md:size-[min(38vw,440px)]" />
+      </div>
+      <div className="relative mx-auto flex min-h-[min(80dvh,640px)] max-w-6xl flex-col justify-center gap-6 px-4 py-20">
         <p className="hero-rest text-sm font-bold" style={at(850)}>{tr(lang, "فضاء 360 · من تنمية 360", "360 Space · by Tanmia 360")}</p>
         <h1 className="max-w-2xl text-4xl leading-tight text-white sm:text-6xl sm:leading-[1.15]">
           {title.split(" ").map((w, i) => (

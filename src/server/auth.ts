@@ -11,9 +11,20 @@ import { cookieLang, pickLang, tr, type Lang } from "../lib/i18n";
 
 // The code message in the language the user is using: the "lang" cookie, else the browser's language.
 const langOf = (h: Headers | undefined): Lang => pickLang(cookieLang(h?.get("cookie")), h?.get("accept-language"));
-const otpMessage = (lang: Lang, code: string) =>
-  tr(lang, `رمز التحقق في فضاء 360: ${code}. صالح لمدة 10 دقائق. لا تشاركه مع أحد.`,
+const otpMessage = (lang: Lang, code: string, reset = false) => reset
+  ? tr(lang, `رمز استعادة كلمة المرور في فضاء 360: ${code}. صالح لمدة 10 دقائق. إن لم تطلبه فتجاهل الرسالة ولا تشاركه مع أحد.`,
+    `Your 360 Space password reset code is ${code}. It is valid for 10 minutes. If you did not ask for it, ignore this and do not share it.`)
+  : tr(lang, `رمز التحقق في فضاء 360: ${code}. صالح لمدة 10 دقائق. لا تشاركه مع أحد.`,
     `Your 360 Space verification code is ${code}. It is valid for 10 minutes. Do not share it with anyone.`);
+
+/** Sends a code to a phone by the person's chosen channel. Until the client's API keys exist, development prints it. */
+async function sendPhoneCode(phone: string, text: string) {
+  const [u] = await db.select({ channel: schema.user.otpChannel }).from(schema.user).where(eq(schema.user.phoneNumber, phone));
+  const channel = u?.channel ?? "whatsapp";
+  // The WhatsApp Cloud API and Resala need the client's API keys.
+  if (process.env.NODE_ENV === "production") throw new Error(`Sending codes by ${channel} is not configured yet.`);
+  console.info(`[dev] ${channel} to ${phone}: ${text}`);
+}
 
 /** Development only: this computer's Wi-Fi/LAN addresses, so a phone on the same network can sign in. */
 const lanOrigins = () =>
@@ -28,7 +39,8 @@ export const auth = betterAuth({
     provider: "pg",
     schema: { user: schema.user, session: schema.session, account: schema.account, verification: schema.verification },
   }),
-  emailAndPassword: { enabled: true, minPasswordLength: 8 },
+  // A password reset signs the account out everywhere. The reset itself is by code (email or phone), see the plugins below.
+  emailAndPassword: { enabled: true, minPasswordLength: 8, revokeSessionsOnPasswordReset: true },
   user: {
     additionalFields: {
       role: { type: "string", input: false, defaultValue: "subscriber" },
@@ -39,26 +51,23 @@ export const auth = betterAuth({
   },
   plugins: [
     // Email is confirmed with a 6-digit code, like the phone. Booking needs both confirmed.
+    // The same code resets a forgotten password: POST /api/auth/email-otp/request-password-reset, then /email-otp/reset-password.
+    // Reception and the manager have no phone, so this is their way too.
     emailOTP({
       otpLength: 6,
       expiresIn: 600,
       sendVerificationOTP: async ({ email, otp, type }, ctx) => {
-        const text = otpMessage(langOf(ctx?.headers), otp);
+        const text = otpMessage(langOf(ctx?.headers), otp, type === "forget-password");
         // Needs an email provider (keys from the client); until then development prints the message.
         if (process.env.NODE_ENV === "production") throw new Error("Sending email codes is not configured yet.");
         console.info(`[dev] email (${type}) to ${email}: ${text}`);
       },
     }),
+    // Members can also reset by phone: POST /api/auth/phone-number/request-password-reset, then /phone-number/reset-password.
     phoneNumber({
       requireVerification: true,
-      sendOTP: async ({ phoneNumber: phone, code }, ctx) => {
-        const text = otpMessage(langOf(ctx?.headers), code);
-        const [u] = await db.select({ channel: schema.user.otpChannel }).from(schema.user).where(eq(schema.user.phoneNumber, phone));
-        const channel = u?.channel ?? "whatsapp";
-        // The WhatsApp Cloud API and Resala need the client's API keys; until then development prints the code.
-        if (process.env.NODE_ENV === "production") throw new Error(`Sending codes by ${channel} is not configured yet.`);
-        console.info(`[dev] ${channel} to ${phone}: ${text}`);
-      },
+      sendOTP: ({ phoneNumber: phone, code }, ctx) => sendPhoneCode(phone, otpMessage(langOf(ctx?.headers), code)),
+      sendPasswordResetOTP: ({ phoneNumber: phone, code }, ctx) => sendPhoneCode(phone, otpMessage(langOf(ctx?.headers), code, true)),
     }),
   ],
 });

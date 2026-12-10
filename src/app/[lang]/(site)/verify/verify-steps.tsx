@@ -25,7 +25,7 @@ export function libyanPhone(raw: string) {
   return /^9[1-5]\d{7}$/.test(local) ? `+218${local}` : null;
 }
 
-function Code({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+export function Code({ value, onChange }: { value: string; onChange: (v: string) => void }) {
   return (
     <InputOTP maxLength={6} value={value} onChange={onChange} inputMode="numeric" autoComplete="one-time-code" containerClassName="justify-center" dir="ltr">
       <InputOTPGroup>
@@ -46,11 +46,11 @@ export function VerifySteps() {
     if (!isPending && !session) router.replace(`/login?next=${encodeURIComponent(`/verify?next=${next}`)}`);
   }, [isPending, session, router, next]);
 
-  if (isPending || !user) return <AuthCard title={t("تأكيد الحساب", "Verify your account")}><Skeleton className="h-40" /></AuthCard>;
+  if (isPending || !user) return <AuthCard space title={t("تأكيد الحساب", "Verify your account")}><Skeleton className="h-40" /></AuthCard>;
 
   if (user.emailVerified && user.phoneNumberVerified) {
     return (
-      <AuthCard title={t("حسابك جاهز", "Your account is ready")}>
+      <AuthCard space title={t("حسابك جاهز", "Your account is ready")}>
         <div className="flex flex-col items-center gap-4 text-center">
           <CheckCircle2Icon className="size-12 text-success" aria-hidden />
           <p>{t("تأكد بريدك ورقم هاتفك. يمكنك الحجز الآن.", "Your email and phone are verified. You can book now.")}</p>
@@ -61,7 +61,7 @@ export function VerifySteps() {
   }
 
   return (
-    <AuthCard title={t("تأكيد الحساب", "Verify your account")} description={t(`الخطوة ${user.emailVerified ? 2 : 1} من 2`, `Step ${user.emailVerified ? 2 : 1} of 2`)}>
+    <AuthCard space title={t("تأكيد الحساب", "Verify your account")} description={t(`الخطوة ${user.emailVerified ? 2 : 1} من 2`, `Step ${user.emailVerified ? 2 : 1} of 2`)}>
       {user.emailVerified ? <PhoneStep user={user} onDone={refetch} /> : <EmailStep email={user.email} onDone={refetch} />}
     </AuthCard>
   );
@@ -170,7 +170,7 @@ function PhoneStep({ user, onDone }: { user: SessionUser; onDone: () => void }) 
         <>
           <Field>
             <FieldLabel htmlFor="phone">{t("رقم الهاتف", "Phone number")}</FieldLabel>
-            <Input id="phone" value={raw} onChange={(e) => setRaw(e.target.value)} type="tel" inputMode="tel" autoComplete="tel" dir="ltr" placeholder="091 234 5678" />
+            <Input id="phone" value={raw} onChange={(e) => setRaw(e.target.value)} type="tel" inputMode="tel" autoComplete="tel" enterKeyHint="done" dir="ltr" placeholder="091 234 5678" />
           </Field>
           <Field>
             <FieldLabel>{t("أرسل الرمز عبر", "Send the code by")}</FieldLabel>

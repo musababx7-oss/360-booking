@@ -7,7 +7,7 @@ import {
 import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import * as s from "@db/schema";
 import { hasPhoto } from "../lib/photos";
-import { admit, knownEvent, recordRefusal, storeDenied, type AdmitInput } from "../lib/attendance";
+import { admit, knownEvent, recordRefusal, storeDenied, takeAttempt, type AdmitInput } from "../lib/attendance";
 import { newToken, open, seal, sha256 } from "../lib/crypto";
 import { ApiError, pgError } from "../lib/errors";
 import { features, type FeatureDeps } from "../lib/features";
@@ -275,6 +275,7 @@ export const attendanceRoutes = router()
       const db = c.get("db");
       const now = c.get("now")();
       const { picc, cmac } = c.req.valid("json");
+      takeAttempt("nfc-options", me.id, now, 30);
       const ctx: Partial<AdmitInput> & { method: "nfc"; at: Date } = { method: "nfc", at: now, userId: me.id };
       const result = await recordRefusal(db, ctx, async () => {
         const points = (await db.select().from(s.checkinPoints).where(eq(s.checkinPoints.status, "active"))).filter((p) => p.sunKeyEnc);
@@ -315,6 +316,8 @@ export const attendanceRoutes = router()
       const ctx: Partial<AdmitInput> & { method: "nfc"; at: Date } = { method: "nfc", at: now, userId: me.id };
       const result = await recordRefusal(db, ctx, async () => {
         const ch = await useChallenge(db, me, challengeId, "checkin_nfc", now);
+        // Only a tag tap starts an NFC check-in, so its challenge always names the check-in point.
+        if (!ch.checkinPointId) throw new ApiError(404, "not_found", "Challenge not found.");
         ctx.checkinPointId = ch.checkinPointId;
         const credId = typeof response.id === "string" ? response.id : "";
         const [d] = await db.select().from(s.attendanceDevices)
@@ -403,6 +406,7 @@ export const attendanceRoutes = router()
       const db = c.get("db");
       const now = c.get("now")();
       const { token, clientEventId } = c.req.valid("json");
+      takeAttempt("qr-scan", me.id, now, 60);
       if (await knownEvent(db, clientEventId)) throw new ApiError(409, "duplicate_event", "This event was already received.");
       const ctx: Partial<AdmitInput> & { method: "qr"; at: Date } = { method: "qr", at: now };
       const result = await recordRefusal(db, ctx, async () => {
@@ -421,7 +425,7 @@ export const attendanceRoutes = router()
         return withActor(db, me.id, (tx) => admit(tx, {
           userId: d.userId, at: now, method: "qr", live: true, attendanceDeviceId: d.id, qrStep: p.step, clientEventId,
         }));
-      });
+      }, ["qr_invalid"]);
       return c.json(result, 200);
     },
   )

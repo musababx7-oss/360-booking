@@ -10,6 +10,7 @@ import { guestRoutes } from "./routes/guests";
 import { identityRoutes } from "./routes/identity";
 import { paymentRoutes } from "./routes/payments";
 import { receptionRoutes } from "./routes/reception";
+import { staffRoutes } from "./routes/staff";
 import { strikeRoutes } from "./routes/strikes";
 import { subscriptionRoutes } from "./routes/subscriptions";
 import { usageRoutes } from "./routes/usage";
@@ -60,6 +61,7 @@ export function createApp(deps: Deps) {
   app.route("/", identityRoutes);
   app.route("/", contractRoutes);
   app.route("/", attendanceRoutes);
+  app.route("/", staffRoutes);
   app.route("/", strikeRoutes);
   app.route("/", guestRoutes);
   app.route("/", usageRoutes);

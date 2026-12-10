@@ -14,6 +14,9 @@
     "db:setup": "pnpm db:create && pnpm db:migrate && pnpm db:seed",
     "db:studio": "drizzle-kit studio",
     "test": "vitest run",
+    "verify": "lefthook run pre-push --force",
+    "ship": "lefthook run pre-push --force && git push --no-verify",
+    "prepare": "node -e \"try{require('fs').statSync('.git');require('child_process').execSync('pnpm exec lefthook install',{stdio:'inherit'})}catch{}\"",
     "worker": "tsx src/server/worker/index.ts",
     "db:demo": "tsx db/seed-demo.ts",
     "tunnel": "cloudflared tunnel --no-autoupdate --url http://localhost:3000"
@@ -65,6 +68,7 @@
     "drizzle-kit": "^0.31.11",
     "eslint": "^10",
     "eslint-config-next": "16.5.0",
+    "lefthook": "^2.3.2",
     "postcss": "^8.5.34",
     "tailwindcss": "^4.3.5",
     "tsx": "^4.23.15",

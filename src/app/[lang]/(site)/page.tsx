@@ -15,7 +15,7 @@ const steps = [
   {
     icon: NfcIcon,
     title: { ar: "ادخل بلمسة", en: "Tap to get in" },
-    text: { ar: "المس بطاقة الدخول بهاتفك المفعّل، أو اعرض رمزك المتغير على الاستقبال.", en: "Tap the entry card with your activated phone, or show your live code at reception." },
+    text: { ar: "امسح الرمز على شاشة الاستقبال بهاتفك المفعّل، أو المس بطاقة الدخول.", en: "Scan the code on reception's screen with your activated phone, or tap the entry card." },
   },
   {
     icon: UsersIcon,

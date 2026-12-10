@@ -25,6 +25,7 @@ export const NowInside = z
     people: z.array(
       z.object({
         visitId: z.uuid(),
+        accessEventId: z.uuid().nullable().openapi({ description: "The check-in that opened the visit (to report account sharing on it)" }),
         userId: z.string(),
         name: z.string(),
         photoKey: z.string().nullable(),

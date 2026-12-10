@@ -28,17 +28,19 @@ How to work:
 - Do not show internal ids unless the user needs one; describe things by name, date and time.`;
 }
 
+// Suggestions are questions that need the assistant. Plain lookups (my bookings, plan balance, who is inside,
+// today's summary) are instant answers in the panel instead, so they cost no messages.
 export const SUGGESTIONS: Record<"member" | "reception" | "manager", string[]> = {
-  member: ["ما حجوزاتي القادمة؟", "كم تبقى في اشتراكي؟", "هل توجد قاعة متاحة غداً؟", "ما أسعار الباقات؟"],
-  reception: ["من بالداخل الآن؟", "ما حجوزات اليوم؟", "ابحث عن عضو", "هل توجد قاعة متاحة الآن؟"],
-  manager: ["ملخص اليوم", "ما الزيارات التي تنتظر المراجعة؟", "هل توجد إنذارات معلّقة؟", "ما الإعدادات الحالية؟"],
+  member: ["احجز لي مقعدًا ليوم غد", "أريد قاعة لأربعة أشخاص غدًا الساعة 10", "أي خطة تناسبني إن كنت آتي 3 أيام في الأسبوع؟", "ألغِ حجزي القادم"],
+  reception: ["احجز مقعدًا لعضو اليوم", "سجّل دخولًا يدويًا لعضو", "ابحث عن عضو بالاسم", "هل توجد قاعة متاحة لساعتين الآن؟"],
+  manager: ["ما الزيارات التي تنتظر المراجعة؟", "هل توجد إنذارات معلّقة؟", "ما ساعات العمل هذا الأسبوع؟", "ما قواعد الاسترداد الحالية؟"],
 };
 
 /** The same suggestions for English pages. */
 export const SUGGESTIONS_EN: Record<"member" | "reception" | "manager", string[]> = {
-  member: ["What are my upcoming bookings?", "How much is left on my plan?", "Is a meeting room free tomorrow?", "What do the plans cost?"],
-  reception: ["Who is inside now?", "What are today's bookings?", "Find a member", "Is a meeting room free now?"],
-  manager: ["Today's summary", "Which visits need review?", "Are there pending strikes?", "What are the current settings?"],
+  member: ["Book me a seat for tomorrow", "I need a room for four tomorrow at 10", "Which plan suits me if I come 3 days a week?", "Cancel my next booking"],
+  reception: ["Book a seat for a member today", "Check a member in manually", "Find a member by name", "Is a room free for two hours now?"],
+  manager: ["Which visits need review?", "Are there pending strikes?", "What are the opening hours this week?", "What are the current refund rules?"],
 };
 
 export const areaOf = (role: Role) => (role === "manager" ? "manager" : role === "reception" ? "reception" : "member") as "member" | "reception" | "manager";

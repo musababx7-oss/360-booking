@@ -77,20 +77,6 @@ export async function lockDue(tx: Tx, target: PayTarget, now: Date): Promise<Due
   return { purpose: "extension", userId: b.userId, amount: ext.price, bookingId: ext.bookingId, subscriptionId: null, extensionId: ext.id };
 }
 
-/** Whether the target can still take this payment (used when a DPay payment arrives late). */
-export async function stillPayable(tx: Tx, p: { purpose: string; bookingId: string | null; subscriptionId: string | null; extensionId: string | null }) {
-  if (p.purpose === "extension") {
-    const [e] = await tx.select({ status: s.bookingExtensions.status }).from(s.bookingExtensions).where(eq(s.bookingExtensions.id, p.extensionId!)).for("update");
-    return e?.status === "pending_payment";
-  }
-  if (p.purpose === "booking") {
-    const [b] = await tx.select({ status: s.bookings.status }).from(s.bookings).where(eq(s.bookings.id, p.bookingId!)).for("update");
-    return b?.status === "pending_payment";
-  }
-  const [sub] = await tx.select({ status: s.subscriptions.status }).from(s.subscriptions).where(eq(s.subscriptions.id, p.subscriptionId!)).for("update");
-  return sub?.status === "pending_payment";
-}
-
 /** What a full payment does: confirms the booking, activates the plan, or makes the added time final. */
 export async function applyPaid(tx: Tx, d: Pick<Due, "purpose" | "bookingId" | "subscriptionId" | "extensionId">, now: Date) {
   if (d.purpose === "booking") {

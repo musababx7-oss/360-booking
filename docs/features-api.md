@@ -211,6 +211,8 @@ DB changes:
 - `token = base64url(deviceId 16 B ‖ step u64 BE ‖ HMAC-SHA256(qr_secret, deviceId ‖ step)[0..16])`, with `step = floor(unix_s / 30)`.
 - **Used once:** the `access_events` insert carries `(attendance_device_id, qr_step)`, which is unique. A 23505 maps to `qr_used`, and that denied event is stored with `qr_step=null`.
 - The unlock is an `attendance_challenges` row with `purpose='pass_unlock'`. `used_at` is the unlock moment and `expires_at` is the end of the unlock window.
+- **Refusals and floods:** `qr_invalid` names no phone, so it is refused **without** an `access_events` row. Every other refusal is stored. `POST /checkins/qr` allows 60 scans a minute per reception account, `POST /checkins/nfc/options` 30 a minute per user, and the rest get 429 `rate_limited` before anything is written. The counters live in the server process, so with several processes each keeps its own.
+- **Challenge types stay apart:** `pass_unlock` and `checkin_nfc` challenges are looked up by purpose, so one is never accepted where the other is expected (404 `not_found`). An NFC check-in also needs its challenge to name the check-in point.
 
 ### F8: visits (admin)
 

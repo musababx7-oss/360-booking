@@ -1,5 +1,5 @@
 import { AssistantWidget } from "@/components/assistant/assistant-widget";
-import { SiteFooter, SiteHeader } from "@/components/site-header";
+import { MemberDock, SiteFooter, SiteHeader } from "@/components/site-header";
 
 export default function SiteLayout({ children }: LayoutProps<"/[lang]">) {
   return (
@@ -7,6 +7,7 @@ export default function SiteLayout({ children }: LayoutProps<"/[lang]">) {
       <SiteHeader />
       <main id="main">{children}</main>
       <SiteFooter />
+      <MemberDock />
       <AssistantWidget />
     </>
   );

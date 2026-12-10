@@ -1773,6 +1773,64 @@ describe("F7 rotating QR", () => {
   });
 });
 
+describe("F7 QR and NFC challenges stay apart, and refusals cannot flood the log", () => {
+  let ctx: Ctx;
+  let u: string;
+  let auth: SoftAuthenticator;
+  const events = async () => Number((await rows(ctx, sql`select count(*)::int as c from access_events`))[0].c);
+  const nfcAnswer = (challengeId: string, o: Res) =>
+    ctx.call("POST", "/checkins/nfc", u, { challengeId, clientEventId: crypto.randomUUID(), response: auth.sign(o.body.options) });
+
+  beforeAll(async () => {
+    ctx = await fsetup();
+    ctx.setNow(at(MON, "10:00"));
+    u = await mkUser(ctx);
+    await buySub(ctx, u);
+    auth = await enrol(ctx, u);
+  });
+
+  it("[F7] a pass-unlock challenge is not accepted as an NFC check-in", async () => {
+    const o = must(await ctx.call("POST", "/me/pass/options", u), 200, "pass options");
+    expectErr(await nfcAnswer(o.body.challengeId, o), 404, "not_found");
+    expect(await rows(ctx, sql`select 1 from visits where user_id = ${u}`)).toHaveLength(0);
+  });
+
+  it("[F7] an NFC challenge is not accepted as a pass unlock", async () => {
+    const [ch] = await ctx.db.insert(s.attendanceChallenges).values({
+      purpose: "checkin_nfc", userId: u, challenge: "x", expiresAt: new Date(ctx.now().getTime() + 60_000),
+    }).returning({ id: s.attendanceChallenges.id });
+    const o = must(await ctx.call("POST", "/me/pass/options", u), 200, "pass options");
+    expectErr(await ctx.call("POST", "/me/pass/unlock", u, { challengeId: ch.id, response: auth.sign(o.body.options) }), 404, "not_found");
+  });
+
+  it("[F7] an NFC challenge that names no check-in point is refused", async () => {
+    const o = must(await ctx.call("POST", "/me/pass/options", u), 200, "pass options");
+    const [ch] = await ctx.db.insert(s.attendanceChallenges).values({
+      purpose: "checkin_nfc", userId: u, challenge: o.body.options.challenge, expiresAt: new Date(ctx.now().getTime() + 60_000),
+    }).returning({ id: s.attendanceChallenges.id });
+    expectErr(await nfcAnswer(ch.id, o), 404, "not_found");
+    expect(await rows(ctx, sql`select 1 from visits where user_id = ${u}`)).toHaveLength(0);
+  });
+
+  it("[F7] a token that names no phone is refused without a record, and a scanner flood is answered with 429", async () => {
+    ctx.setNow(new Date("2031-03-03T03:17:00Z"));
+    const scan = () => ctx.call("POST", "/checkins/qr", "reception", { token: "x".repeat(20), clientEventId: crypto.randomUUID() });
+    const before = await events();
+    for (let i = 0; i < 60; i++) expectErr(await scan(), 422, "qr_invalid");
+    expect(await events()).toBe(before); // qr_invalid names nobody, so it writes nothing
+    expectErr(await scan(), 429, "rate_limited");
+    expect(await events()).toBe(before);
+    ctx.setNow(new Date(ctx.now().getTime() + 61_000)); // the window has passed
+    expectErr(await scan(), 422, "qr_invalid");
+  });
+
+  it("[F7] a signed-out or non-reception caller cannot scan", async () => {
+    expectStatus(await ctx.call("POST", "/checkins/qr", undefined, { token: "x", clientEventId: crypto.randomUUID() }), 401);
+    expectStatus(await ctx.call("POST", "/checkins/qr", u, { token: "x", clientEventId: crypto.randomUUID() }), 403);
+    expectStatus(await ctx.call("POST", "/checkins/qr", "manager", { token: "x", clientEventId: crypto.randomUUID() }), 403);
+  });
+});
+
 // =====================================================================
 // F6/F8 admission rule (shared by NFC, QR, guest pass and manual)
 // =====================================================================
@@ -1867,7 +1925,7 @@ describe("F6 [Q3] full space", () => {
     const ctx = await fsetup();
     ctx.setNow(at(MON, "10:00"));
     const seats = await ctx.db.select().from(s.spaces).where(eq(s.spaces.kind, "seat"));
-    for (const seat of seats.filter((x) => x.status === "active")) {
+    for (let i = seats.filter((x) => x.status === "active").length; i > 0; i--) {
       const other = await mkUser(ctx);
       const sub = await buySub(ctx, other);
       await bookSeat(ctx, other, sub, MON);

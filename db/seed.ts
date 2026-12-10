@@ -4,6 +4,7 @@ import { sql } from "drizzle-orm";
 import { db, pool } from "./client";
 import * as s from "./schema";
 import * as data from "./seed-data";
+import { weakSeedPassword } from "./seed-guard";
 
 async function main() {
   await db.transaction(async (tx) => {
@@ -41,10 +42,11 @@ async function main() {
       .onConflictDoNothing();
 
     const password = process.env.SEED_STAFF_PASSWORD;
-    if (!password) {
-      console.warn("SEED_STAFF_PASSWORD is not set in .env: staff accounts were skipped.");
+    const weak = weakSeedPassword(password);
+    if (weak) {
+      console.warn(`SEED_STAFF_PASSWORD ${weak}: staff accounts were skipped.`);
     } else {
-      const hash = await hashPassword(password);
+      const hash = await hashPassword(password!);
       for (const u of data.staff) {
         await tx
           .insert(s.user)
