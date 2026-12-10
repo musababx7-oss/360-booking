@@ -8,6 +8,7 @@ import { hashPassword } from "better-auth/crypto";
 import { and, desc, eq, like, sql } from "drizzle-orm";
 import { db, pool } from "./client";
 import * as s from "./schema";
+import { demoSeedRefusal } from "./seed-guard";
 
 const accounts = [
   { id: "test-manager", name: "مدير الاختبار", email: "manager@test.ly", phone: "+218911000001", role: "manager", verified: true },
@@ -32,9 +33,9 @@ async function retireOldDemo() {
 }
 
 async function main() {
-  if (process.env.NODE_ENV === "production") throw new Error("Test accounts are for development only.");
-  const password = process.env.TEST_ACCOUNTS_PASSWORD;
-  if (!password || password.length < 10) throw new Error("Set TEST_ACCOUNTS_PASSWORD (10+ characters) in .env first.");
+  const refusal = demoSeedRefusal(process.env);
+  if (refusal) throw new Error(refusal);
+  const password = process.env.TEST_ACCOUNTS_PASSWORD!; // demoSeedRefusal checked it
   const retired = await retireOldDemo();
   const hash = await hashPassword(password);
   await db.transaction(async (tx) => {

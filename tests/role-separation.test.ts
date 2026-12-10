@@ -14,7 +14,7 @@ describe("role separation", () => {
       ["POST", "/payments/cash", { subscriptionId: crypto.randomUUID(), amount: 1, receiptNo: 1 }],
       ["POST", "/reception/activations", { userId: "bob" }],
       ["POST", "/reception/checkins", { clientEventId: crypto.randomUUID(), userId: "bob", direction: "in", reason: "x" }],
-      ["GET", "/reception/door-qr"],
+      ["POST", "/checkins/qr", { token: "x", clientEventId: crypto.randomUUID() }],
       ["POST", "/reception/usage/print", { userId: "bob", pages: 1 }],
       ["POST", `/reception/access-events/${crypto.randomUUID()}/report-sharing`, { note: "x" }],
       ["POST", `/invites/${"a".repeat(43)}/accept`],

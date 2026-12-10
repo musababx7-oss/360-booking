@@ -4,11 +4,11 @@ import { createRoute, z } from "@hono/zod-openapi";
 import {
   generateAuthenticationOptions, generateRegistrationOptions, verifyAuthenticationResponse, verifyRegistrationResponse,
 } from "@simplewebauthn/server";
-import { and, asc, eq, isNull, lt, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, isNotNull, isNull, lt, sql } from "drizzle-orm";
 import * as s from "@db/schema";
 import { hasPhoto } from "../lib/photos";
-import { admit, knownEvent, recordRefusal, storeDenied, type AdmitInput } from "../lib/attendance";
-import { hmac, newToken, open, seal, sha256 } from "../lib/crypto";
+import { admit, knownEvent, recordRefusal, storeDenied, takeAttempt, type AdmitInput } from "../lib/attendance";
+import { newToken, open, seal, sha256 } from "../lib/crypto";
 import { ApiError, pgError } from "../lib/errors";
 import { features, type FeatureDeps } from "../lib/features";
 import { makeQr, parseQr, qrStep, qrValid } from "../lib/qr";
@@ -41,9 +41,11 @@ const PointPatch = z.object({
 }).openapi("CheckinPointPatch");
 const Point = z.object({ id: z.uuid(), name: z.string(), tagUid: z.string(), status: z.string(), lastSunCounter: z.number(), keySet: z.boolean() }).openapi("CheckinPoint");
 const Tap = z.object({ picc: z.string().regex(/^[0-9A-Fa-f]{32}$/), cmac: z.string().regex(/^[0-9A-Fa-f]{16}$/) }).openapi("NfcTap");
-const NfcCheckin = z.object({ challengeId: z.uuid(), response: Any, clientEventId: z.uuid() }).openapi("NfcCheckin");
+const ChallengeAnswer = z.object({ challengeId: z.uuid(), response: Any });
+const NfcCheckin = ChallengeAnswer.extend({ clientEventId: z.uuid() }).openapi("NfcCheckin");
+const QrScan = z.object({ token: z.string().min(1).max(200), clientEventId: z.uuid() }).openapi("QrScan");
 const Options = z.object({ challengeId: z.uuid(), options: Any });
-const DoorQr = z.object({ token: z.string(), url: z.string(), step: z.number(), expiresAt: z.string() }).openapi("DoorQr");
+const QrToken = z.object({ token: z.string(), step: z.number(), expiresAt: z.string() }).openapi("QrToken");
 const CheckinResult = z.object({
   result: z.literal("granted"), direction: z.enum(["in", "out"]), accessEventId: z.uuid(), visitId: z.uuid().nullable(),
   bookingId: z.uuid().nullable(), subscriptionId: z.uuid().nullable(), autoBookedSeat: z.boolean(), needsReview: z.string().optional(),
@@ -106,7 +108,7 @@ async function checkPasskey(db: Db, f: FeatureDeps, d: typeof s.attendanceDevice
 }
 
 /** Uses up a challenge in its own committed statement (R5), so a failed check cannot be retried with it. */
-async function useChallenge(db: Db, me: SessionUser, id: string, purpose: "checkin_nfc", now: Date) {
+async function useChallenge(db: Db, me: SessionUser, id: string, purpose: "checkin_nfc" | "pass_unlock", now: Date) {
   const [ch] = await db.select().from(s.attendanceChallenges).where(and(
     eq(s.attendanceChallenges.id, id), eq(s.attendanceChallenges.purpose, purpose), eq(s.attendanceChallenges.userId, me.id)));
   if (!ch || (ch.sessionId && ch.sessionId !== sessionOf(me))) throw new ApiError(404, "not_found", "Challenge not found.");
@@ -120,41 +122,6 @@ async function useChallenge(db: Db, me: SessionUser, id: string, purpose: "check
 
 async function sealedPoint(f: FeatureDeps, id: string, key: string) {
   return seal(f.encryptionKey, Buffer.from(key, "hex"), id);
-}
-
-// The screen QR is signed with a key derived from the server's encryption key; the id is a fixed placeholder (no per-person secret).
-const DESK_QR_ID = "00000000-0000-0000-0000-000000000000";
-const deskSecret = (f: FeatureDeps) => hmac(f.encryptionKey, Buffer.from("desk-qr", "utf8"));
-
-/** The passkey answer ends a member's own check-in, whether they tapped the NFC tag or scanned the reception QR. */
-async function finishCheckin(
-  { me, f, db, now }: { me: SessionUser; f: FeatureDeps; db: Db; now: Date },
-  { challengeId, clientEventId, response }: z.infer<typeof NfcCheckin>,
-  method: "nfc" | "qr",
-) {
-  if (await knownEvent(db, clientEventId)) throw new ApiError(409, "duplicate_event", "This event was already received.");
-  const ctx: Partial<AdmitInput> & { method: "nfc" | "qr"; at: Date } = { method, at: now, userId: me.id };
-  const result = await recordRefusal(db, ctx, async () => {
-    const ch = await useChallenge(db, me, challengeId, "checkin_nfc", now);
-    ctx.checkinPointId = ch.checkinPointId;
-    const credId = typeof response.id === "string" ? response.id : "";
-    const [d] = await db.select().from(s.attendanceDevices)
-      .where(and(eq(s.attendanceDevices.passkeyCredentialId, credId), eq(s.attendanceDevices.userId, me.id)));
-    if (!d) throw new ApiError(422, "passkey_invalid", "The passkey answer is not valid.");
-    ctx.attendanceDeviceId = d.id;
-    await checkPasskey(db, f, d, ch.challenge, response);
-    if (d.revokedAt) {
-      // The replaced phone still works for the owner: likely shared. Strike recorded, unconfirmed (no effect until the manager confirms).
-      const eventId = await storeDenied(db, ctx, "device_revoked");
-      await withActor(db, null, (tx) => recordStrike(tx, { userId: me.id, now, accessEventId: eventId, note: "revoked device used", createdBy: null }));
-      throw new ApiError(403, "device_revoked", "This phone is no longer the attendance device.", { accessEventId: eventId });
-    }
-    return withActor(db, me.id, (tx) => admit(tx, {
-      userId: me.id, at: now, method, live: true, checkinPointId: ch.checkinPointId, attendanceDeviceId: d.id, clientEventId,
-    }));
-  });
-  // The member never gets photo keys: their photos are for reception only.
-  return { ...result, user: { ...result.user, photoKey: null } };
 }
 
 export const attendanceRoutes = router()
@@ -308,6 +275,7 @@ export const attendanceRoutes = router()
       const db = c.get("db");
       const now = c.get("now")();
       const { picc, cmac } = c.req.valid("json");
+      takeAttempt("nfc-options", me.id, now, 30);
       const ctx: Partial<AdmitInput> & { method: "nfc"; at: Date } = { method: "nfc", at: now, userId: me.id };
       const result = await recordRefusal(db, ctx, async () => {
         const points = (await db.select().from(s.checkinPoints).where(eq(s.checkinPoints.status, "active"))).filter((p) => p.sunKeyEnc);
@@ -338,52 +306,128 @@ export const attendanceRoutes = router()
   .openapi(
     createRoute({ method: "post", path: "/checkins/nfc", tags: ["Attendance"], summary: "Check in or out with the passkey answer",
       middleware: signedIn, request: body(NfcCheckin), responses: { 200: json(CheckinResult), ...errors } }),
-    async (c) => c.json(await finishCheckin({ me: c.get("user")!, f: features(c), db: c.get("db"), now: c.get("now")() }, c.req.valid("json"), "nfc"), 200),
-  )
-
-  // ===================== F7: the reception screen's QR, scanned by the member =====================
-  .openapi(
-    createRoute({ method: "get", path: "/reception/door-qr", tags: ["Attendance"],
-      summary: "The QR reception shows on its screen: it changes every 30 seconds and opens the member's check-in page",
-      middleware: staff, responses: { 200: json(DoorQr), ...errors } }),
-    async (c) => {
-      const f = features(c);
-      const q = makeQr(deskSecret(f), DESK_QR_ID, qrStep(c.get("now")()));
-      return c.json({ token: q.token, url: `${f.publicUrl}/t?q=${q.token}`, step: q.step, expiresAt: q.expiresAt.toISOString() }, 200);
-    },
-  )
-  .openapi(
-    createRoute({ method: "post", path: "/checkins/desk/options", tags: ["Attendance"],
-      summary: "After the member scans the reception QR: passkey options (60 s)",
-      middleware: signedIn, request: body(Token), responses: { 200: json(Options), ...errors } }),
     async (c) => {
       const me = c.get("user")!;
       const f = features(c);
       const db = c.get("db");
       const now = c.get("now")();
-      const ctx: Partial<AdmitInput> & { method: "qr"; at: Date } = { method: "qr", at: now, userId: me.id };
+      const { challengeId, clientEventId, response } = c.req.valid("json");
+      if (await knownEvent(db, clientEventId)) throw new ApiError(409, "duplicate_event", "This event was already received.");
+      const ctx: Partial<AdmitInput> & { method: "nfc"; at: Date } = { method: "nfc", at: now, userId: me.id };
       const result = await recordRefusal(db, ctx, async () => {
-        const p = parseQr(c.req.valid("json").token);
-        if (!p || p.id !== DESK_QR_ID || !qrValid(deskSecret(f), p)) throw new ApiError(422, "qr_invalid", "This QR code is not valid.");
-        // Many members scan the same screen, so a code is not single-use; it lives for this step and the one before.
-        const cur = qrStep(now);
-        if (p.step !== cur && p.step !== cur - 1) throw new ApiError(409, "qr_expired", "This QR code has expired.");
-        const d = await activeDevice(db, me.id);
-        if (!d) throw new ApiError(422, "no_device", "This phone is not activated for attendance. Ask reception.");
-        const options = await authOptions(f, d);
-        const [ch] = await db.insert(s.attendanceChallenges).values({
-          purpose: "checkin_nfc", userId: me.id, challenge: options.challenge, sessionId: sessionOf(me),
-          expiresAt: new Date(now.getTime() + CHALLENGE_S * 1000),
-        }).returning({ id: s.attendanceChallenges.id });
-        return { challengeId: ch.id, options: options as unknown as Record<string, unknown> };
+        const ch = await useChallenge(db, me, challengeId, "checkin_nfc", now);
+        // Only a tag tap starts an NFC check-in, so its challenge always names the check-in point.
+        if (!ch.checkinPointId) throw new ApiError(404, "not_found", "Challenge not found.");
+        ctx.checkinPointId = ch.checkinPointId;
+        const credId = typeof response.id === "string" ? response.id : "";
+        const [d] = await db.select().from(s.attendanceDevices)
+          .where(and(eq(s.attendanceDevices.passkeyCredentialId, credId), eq(s.attendanceDevices.userId, me.id)));
+        if (!d) throw new ApiError(422, "passkey_invalid", "The passkey answer is not valid.");
+        ctx.attendanceDeviceId = d.id;
+        await checkPasskey(db, f, d, ch.challenge, response);
+        if (d.revokedAt) {
+          // The replaced phone still works for the owner: likely shared. Strike recorded, unconfirmed (no effect until the manager confirms).
+          const eventId = await storeDenied(db, ctx, "device_revoked");
+          await withActor(db, null, (tx) => recordStrike(tx, { userId: me.id, now, accessEventId: eventId, note: "revoked device used", createdBy: null }));
+          throw new ApiError(403, "device_revoked", "This phone is no longer the attendance device.", { accessEventId: eventId });
+        }
+        return withActor(db, me.id, (tx) => admit(tx, {
+          userId: me.id, at: now, method: "nfc", live: true, checkinPointId: ch.checkinPointId, attendanceDeviceId: d.id, clientEventId,
+        }));
       });
-      return c.json(result, 200);
+      // The member never gets photo keys: their photos are for reception only.
+      return c.json({ ...result, user: { ...result.user, photoKey: null } }, 200);
+    },
+  )
+
+  // ===================== F7: member QR =====================
+  .openapi(
+    createRoute({ method: "post", path: "/me/pass/options", tags: ["Attendance"], summary: "Passkey options to unlock my QR pass",
+      middleware: signedIn, responses: { 200: json(Options), ...errors } }),
+    async (c) => {
+      const me = c.get("user")!;
+      const f = features(c);
+      const db = c.get("db");
+      const now = c.get("now")();
+      const d = await activeDevice(db, me.id);
+      if (!d) throw new ApiError(422, "no_device", "This phone is not activated for attendance. Ask reception.");
+      const options = await authOptions(f, d);
+      const [ch] = await db.insert(s.attendanceChallenges).values({
+        purpose: "pass_unlock", userId: me.id, challenge: options.challenge, sessionId: sessionOf(me), expiresAt: new Date(now.getTime() + CHALLENGE_S * 1000),
+      }).returning({ id: s.attendanceChallenges.id });
+      return c.json({ challengeId: ch.id, options: options as unknown as Record<string, unknown> }, 200);
     },
   )
   .openapi(
-    createRoute({ method: "post", path: "/checkins/desk", tags: ["Attendance"], summary: "Check in or out with the passkey answer, after scanning the reception QR",
-      middleware: signedIn, request: body(NfcCheckin), responses: { 200: json(CheckinResult), ...errors } }),
-    async (c) => c.json(await finishCheckin({ me: c.get("user")!, f: features(c), db: c.get("db"), now: c.get("now")() }, c.req.valid("json"), "qr"), 200),
+    createRoute({ method: "post", path: "/me/pass/unlock", tags: ["Attendance"], summary: "Unlock my QR pass for pass_unlock_min minutes",
+      middleware: signedIn, request: body(ChallengeAnswer), responses: { 200: json(z.object({ unlockedUntil: z.string() })), ...errors } }),
+    async (c) => {
+      const me = c.get("user")!;
+      const f = features(c);
+      const db = c.get("db");
+      const now = c.get("now")();
+      const { challengeId, response } = c.req.valid("json");
+      const ch = await useChallenge(db, me, challengeId, "pass_unlock", now);
+      const d = await activeDevice(db, me.id);
+      if (!d || response.id !== d.passkeyCredentialId) throw new ApiError(422, "passkey_invalid", "The passkey answer is not valid.");
+      await checkPasskey(db, f, d, ch.challenge, response);
+      const [settings] = await db.select({ min: s.settings.passUnlockMin }).from(s.settings);
+      const until = new Date(now.getTime() + (settings?.min ?? 5) * 60_000);
+      await db.update(s.attendanceChallenges).set({ expiresAt: until }).where(eq(s.attendanceChallenges.id, ch.id));
+      return c.json({ unlockedUntil: until.toISOString() }, 200);
+    },
+  )
+  .openapi(
+    createRoute({ method: "get", path: "/me/pass/qr", tags: ["Attendance"], summary: "My current 30-second QR (needs an unlock)",
+      middleware: signedIn, responses: { 200: json(QrToken), ...errors } }),
+    async (c) => {
+      const me = c.get("user")!;
+      const f = features(c);
+      const db = c.get("db");
+      const now = c.get("now")();
+      const d = await activeDevice(db, me.id);
+      if (!d) throw new ApiError(422, "no_device", "This phone is not activated for attendance. Ask reception.");
+      const [unlock] = await db.select({ sessionId: s.attendanceChallenges.sessionId }).from(s.attendanceChallenges).where(and(
+        eq(s.attendanceChallenges.userId, me.id), eq(s.attendanceChallenges.purpose, "pass_unlock"),
+        isNotNull(s.attendanceChallenges.usedAt), gt(s.attendanceChallenges.expiresAt, now),
+        sql`${s.attendanceChallenges.usedAt} >= ${d.activatedAt}`,
+      )).orderBy(desc(s.attendanceChallenges.expiresAt)).limit(1);
+      if (!unlock || (unlock.sessionId && unlock.sessionId !== sessionOf(me))) throw new ApiError(409, "pass_locked", "Unlock the pass with your passkey.");
+      const q = makeQr(open(f.encryptionKey, Buffer.from(d.qrSecretEnc as Uint8Array), d.id), d.id, qrStep(now));
+      return c.json({ token: q.token, step: q.step, expiresAt: q.expiresAt.toISOString() }, 200);
+    },
+  )
+  .openapi(
+    createRoute({ method: "post", path: "/checkins/qr", tags: ["Attendance"], summary: "Reception scans a member's QR",
+      middleware: staff, request: body(QrScan), responses: { 200: json(CheckinResult), ...errors } }),
+    async (c) => {
+      const me = c.get("user")!;
+      const f = features(c);
+      const db = c.get("db");
+      const now = c.get("now")();
+      const { token, clientEventId } = c.req.valid("json");
+      takeAttempt("qr-scan", me.id, now, 60);
+      if (await knownEvent(db, clientEventId)) throw new ApiError(409, "duplicate_event", "This event was already received.");
+      const ctx: Partial<AdmitInput> & { method: "qr"; at: Date } = { method: "qr", at: now };
+      const result = await recordRefusal(db, ctx, async () => {
+        const p = parseQr(token);
+        const [d] = p ? await db.select().from(s.attendanceDevices).where(eq(s.attendanceDevices.id, p.id)) : [];
+        if (!p || !d || !qrValid(open(f.encryptionKey, Buffer.from(d.qrSecretEnc as Uint8Array), d.id), p)) {
+          throw new ApiError(422, "qr_invalid", "This QR code is not valid.");
+        }
+        Object.assign(ctx, { userId: d.userId, attendanceDeviceId: d.id });
+        if (d.revokedAt) throw new ApiError(403, "device_revoked", "This phone is no longer the attendance device.");
+        const cur = qrStep(now);
+        if (p.step !== cur && p.step !== cur - 1) throw new ApiError(409, "qr_expired", "This QR code has expired.");
+        const [used] = await db.select({ id: s.accessEvents.id }).from(s.accessEvents)
+          .where(and(eq(s.accessEvents.attendanceDeviceId, d.id), eq(s.accessEvents.qrStep, p.step)));
+        if (used) throw new ApiError(409, "qr_used", "This QR code was already used.");
+        return withActor(db, me.id, (tx) => admit(tx, {
+          userId: d.userId, at: now, method: "qr", live: true, attendanceDeviceId: d.id, qrStep: p.step, clientEventId,
+        }));
+      }, ["qr_invalid"]);
+      return c.json(result, 200);
+    },
   )
 
   // ===================== F10: offline sync and manual =====================

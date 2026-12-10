@@ -226,15 +226,40 @@ export async function storeDenied(db: Db, i: Partial<AdmitInput> & { method: Met
   });
 }
 
-/** Runs `fn` and, if it is refused, records the refusal and adds its id to the error (`details.accessEventId`). */
-export async function recordRefusal<T>(db: Db, i: Partial<AdmitInput> & { method: Method; at: Date }, fn: () => Promise<T>): Promise<T> {
+const attempts = new Map<string, number[]>();
+
+/**
+ * Allows `limit` attempts per window for one actor and one kind of attempt, and answers a flood with 429 before anything is
+ * written, so a stuck scanner or a script cannot fill the access log. It lives in this process: with several server
+ * processes each keeps its own count.
+ */
+export function takeAttempt(kind: string, actorId: string, now: Date, limit: number, windowMs = 60_000) {
+  const key = `${kind}:${actorId}`;
+  const t = now.getTime();
+  const hits = (attempts.get(key) ?? []).filter((x) => x > t - windowMs && x <= t);
+  if (hits.length >= limit) {
+    attempts.set(key, hits);
+    throw new ApiError(429, "rate_limited", "Too many attempts. Wait a little.");
+  }
+  hits.push(t);
+  attempts.set(key, hits);
+  if (attempts.size > 10_000) for (const [k, v] of attempts) if (!v.some((x) => x > t - windowMs)) attempts.delete(k);
+}
+
+/**
+ * Runs `fn` and, if it is refused, records the refusal and adds its id to the error (`details.accessEventId`).
+ * Codes in `unrecorded` are refused without a record: they name nobody, so the row would only be noise.
+ */
+export async function recordRefusal<T>(
+  db: Db, i: Partial<AdmitInput> & { method: Method; at: Date }, fn: () => Promise<T>, unrecorded: readonly string[] = [],
+): Promise<T> {
   try {
     return await fn();
   } catch (err) {
     const api = err instanceof ApiError ? err : checkinPgError(err);
     if (!api) throw err;
     const stored = typeof api.details === "object" && api.details && "accessEventId" in api.details;
-    if (!stored && api.code !== "duplicate_event" && api.code !== "validation_error") {
+    if (!stored && api.code !== "duplicate_event" && api.code !== "validation_error" && !unrecorded.includes(api.code)) {
       const id = await storeDenied(db, i, api.code);
       api.details = { ...(typeof api.details === "object" && api.details ? api.details : {}), accessEventId: id };
     }

@@ -33,7 +33,7 @@ describe("settings: the new manager-owned values", () => {
   it("shows the defaults and lets the manager change them", async () => {
     const r = await t.call("GET", "/admin/settings", "manager");
     expect(r.body).toMatchObject({
-      releaseSeats: false, checkinEarlyMin: 0, offlineMaxAgeMin: null, strikeExpiryDays: null, subPayHoldMin: 15,
+      releaseSeats: false, passUnlockMin: 5, checkinEarlyMin: 0, offlineMaxAgeMin: null, strikeExpiryDays: null, subPayHoldMin: 15,
     });
     const u = await t.call("PATCH", "/admin/settings", "manager", { releaseSeats: true, subPayHoldMin: 1440, strikeExpiryDays: 180 });
     expect(u.status).toBe(200);
