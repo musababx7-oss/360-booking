@@ -2,7 +2,7 @@
 // The manager's area: a side menu, and only managers get in.
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarClockIcon, FileTextIcon, GaugeIcon, LayoutGridIcon, ShieldAlertIcon, SlidersHorizontalIcon, TagsIcon, UserCheckIcon } from "lucide-react";
+import { CalendarClockIcon, FileTextIcon, GaugeIcon, LayoutGridIcon, ShieldAlertIcon, SlidersHorizontalIcon, TagsIcon, UserCheckIcon, UsersIcon } from "lucide-react";
 import { useT } from "@/components/lang";
 import { NotYourArea } from "@/components/not-your-area";
 import { useMe } from "@/components/use-me";
@@ -14,6 +14,7 @@ const NAV = [
   { href: "/admin/spaces", ar: "المقاعد والقاعات", en: "Seats and rooms", icon: LayoutGridIcon },
   { href: "/admin/hours", ar: "الدوام والعطل", en: "Hours and holidays", icon: CalendarClockIcon },
   { href: "/admin/settings", ar: "الإعدادات والاسترداد", en: "Settings and refunds", icon: SlidersHorizontalIcon },
+  { href: "/admin/staff", ar: "موظفو الاستقبال", en: "Reception staff", icon: UsersIcon },
   { href: "/admin/contracts", ar: "العقد", en: "Contract", icon: FileTextIcon },
   { href: "/admin/visits", ar: "مراجعة الزيارات", en: "Visit review", icon: UserCheckIcon },
   { href: "/admin/strikes", ar: "الإنذارات", en: "Strikes", icon: ShieldAlertIcon },

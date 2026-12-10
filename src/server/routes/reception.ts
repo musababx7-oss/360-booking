@@ -90,7 +90,7 @@ export const receptionRoutes = router()
     async (c) => {
       const db = c.get("db");
       const people = await db
-        .select({ visitId: s.visits.id, userId: s.user.id, name: s.user.name, photoKey: latestPhotoKey(), checkinAt: s.visits.checkinAt })
+        .select({ visitId: s.visits.id, accessEventId: s.visits.checkinEventId, userId: s.user.id, name: s.user.name, photoKey: latestPhotoKey(), checkinAt: s.visits.checkinAt })
         .from(s.visits).innerJoin(s.user, eq(s.user.id, s.visits.userId))
         .where(isNull(s.visits.checkoutAt)).orderBy(asc(s.visits.checkinAt));
       const [cap] = await db.select({ n: count() }).from(s.spaces)

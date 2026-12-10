@@ -30,11 +30,6 @@ export function checkCanBook(u: typeof s.user.$inferSelect, now: Date) {
 }
 
 /**
- * Cancels unpaid subscriptions and bookings whose pay-by time has passed, so they stop holding desks, lockers, seats and rooms.
- * The worker job is the main path; this runs on each booking and purchase as a safety net.
- * Cancelled, not released: released means a no-show and opens the restore window.
- */
-/**
  * Ends pending extensions: unpaid past pay_by (when `bookingId` is not given), or all pending ones of a booking that is
  * being cancelled or released. Only the added time goes back; the paid original booking is not touched.
  */
@@ -52,7 +47,12 @@ export async function expireExtensions(q: Q, now: Date, bookingId?: string) {
   return ended.length;
 }
 
-/** Returns how many rows it ended (extensions, bookings and subscriptions). */
+/**
+ * Cancels unpaid subscriptions and bookings whose pay-by time has passed, so they stop holding desks, lockers, seats and rooms.
+ * The worker job is the main path; this runs on each booking and purchase as a safety net.
+ * Cancelled, not released: released means a no-show and opens the restore window.
+ * Returns how many rows it ended (extensions, bookings and subscriptions).
+ */
 export async function expireUnpaid(q: Q, now: Date) {
   let n = await expireExtensions(q, now);
   const bookings = await q.update(s.bookings).set({ status: "cancelled", cancelReason: "not paid in time" })

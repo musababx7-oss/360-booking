@@ -30,7 +30,7 @@ const spaceColumns = {
 const settingsColumns = {
   releaseAfterMin: s.settings.releaseAfterMin, restoreWindowMin: s.settings.restoreWindowMin, payHoldMin: s.settings.payHoldMin,
   extraPagePrice: s.settings.extraPagePrice, extraRoomHourPrice: s.settings.extraRoomHourPrice, suspensionDays: s.settings.suspensionDays,
-  releaseSeats: s.settings.releaseSeats, passUnlockMin: s.settings.passUnlockMin, checkinEarlyMin: s.settings.checkinEarlyMin,
+  releaseSeats: s.settings.releaseSeats, checkinEarlyMin: s.settings.checkinEarlyMin,
   offlineMaxAgeMin: s.settings.offlineMaxAgeMin, strikeExpiryDays: s.settings.strikeExpiryDays, subPayHoldMin: s.settings.subPayHoldMin,
   assistantMembers: s.settings.assistantMembers, assistantReception: s.settings.assistantReception, assistantManager: s.settings.assistantManager,
   assistantDailyMember: s.settings.assistantDailyMember, assistantDailyStaff: s.settings.assistantDailyStaff,

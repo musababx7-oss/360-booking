@@ -18,7 +18,7 @@ import { CheckField, NumField, fullError } from "../form-bits";
 
 type Settings = {
   releaseAfterMin: number; restoreWindowMin: number; payHoldMin: number; extraPagePrice: number; extraRoomHourPrice: number;
-  suspensionDays: number; releaseSeats: boolean; passUnlockMin: number; checkinEarlyMin: number; offlineMaxAgeMin: number | null;
+  suspensionDays: number; releaseSeats: boolean; checkinEarlyMin: number; offlineMaxAgeMin: number | null;
   strikeExpiryDays: number | null; subPayHoldMin: number;
   assistantMembers: boolean; assistantReception: boolean; assistantManager: boolean; assistantDailyMember: number; assistantDailyStaff: number;
 };
@@ -88,7 +88,6 @@ function SettingsForm({ initial, onSaved }: { initial: Settings; onSaved: () => 
           <NumField id="release" label={t("الإفراج عن الحجز بعد عدم الحضور (دقيقة)", "Release a booking after a no-show (minutes)")} value={s.releaseAfterMin} onChange={num("releaseAfterMin")} min={1} />
           <NumField id="restore" label={t("مهلة استرجاع حجز أُفرج عنه (دقيقة)", "Time to restore a released booking (minutes)")} value={s.restoreWindowMin} onChange={num("restoreWindowMin")} />
           <NumField id="early" label={t("الدخول المبكر لحجز القاعة (دقيقة)", "Early check-in for a meeting room booking (minutes)")} value={s.checkinEarlyMin} onChange={num("checkinEarlyMin")} />
-          <NumField id="unlock" label={t("مدة فتح بطاقة الدخول (دقيقة)", "How long an entry pass stays unlocked (minutes)")} value={s.passUnlockMin} onChange={num("passUnlockMin")} min={1} />
           <NumField id="offline" label={t("أقدم تسجيل دون اتصال (دقيقة)", "Oldest offline check-in accepted (minutes)")} value={s.offlineMaxAgeMin} onChange={set("offlineMaxAgeMin")} nullable hint={t("فارغ = اليوم نفسه فقط", "Empty = same day only")} />
           <div className="flex items-end"><CheckField id="releaseSeats" label={t("الإفراج يشمل المقاعد اليومية", "Release also applies to daily seats")} checked={s.releaseSeats} onChange={set("releaseSeats")} /></div>
         </> })}

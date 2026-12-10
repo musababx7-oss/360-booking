@@ -50,7 +50,7 @@ export type TodayItem = {
   status: Booking["status"]; paymentMethod: Booking["paymentMethod"]; amountDue?: number;
   user: { id: string; name: string; photoKey: string | null };
 };
-export type NowInside = { inside: number; capacity: number; people: { visitId: string; userId: string; name: string; photoKey: string | null; checkinAt: string }[] };
+export type NowInside = { inside: number; capacity: number; people: { visitId: string; accessEventId: string | null; userId: string; name: string; photoKey: string | null; checkinAt: string }[] };
 export type UserHit = {
   id: string; name: string; email: string; phoneNumber: string | null;
   photoKey: string | null; status: "active" | "suspended"; hasActiveDevice: boolean;

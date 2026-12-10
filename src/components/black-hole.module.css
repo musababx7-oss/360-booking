@@ -1,0 +1,106 @@
+/* The black hole after signing in (black-hole.tsx). Only transform and opacity animate.
+   Order: the hole opens BEHIND the planet and the form, its glow showing around the planet's edge; gravity first
+   tugs at them, then they fall in faster and faster, stretching and spiralling into depth; the sky swirls after
+   them; last, the hole comes forward and fills the screen while the next page loads. */
+
+.hole {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  z-index: -10; /* between the sky and the planet (it comes right after the sky in the scene) */
+  --size: min(72vw, 460px);
+  width: var(--size);
+  height: var(--size);
+  margin: calc(var(--size) / -2) 0 0 calc(var(--size) / -2); /* centred on the planet (left/top are physical, so RTL cannot shift it) */
+  pointer-events: none;
+  opacity: 0;
+  transform: scale(0.3);
+}
+
+/* Bent light around the hole: a soft red halo (static, so it is never repainted). */
+.lens {
+  position: absolute;
+  inset: -45%;
+  border-radius: 9999px;
+  background: radial-gradient(circle, rgb(237 28 36 / 0.4) 28%, rgb(237 28 36 / 0.14) 46%, transparent 70%);
+}
+
+/* The accretion disk: a hot ring of red, orange and white that spins. */
+.disk {
+  position: absolute;
+  inset: -14%;
+  border-radius: 9999px;
+  background: conic-gradient(from 0deg, #ed1c24, #ffb199, #fff4ef, #ff6a3d, #770e12, #ed1c24, #ffb199, #ed1c24);
+  -webkit-mask: radial-gradient(circle, transparent 46%, #000 48%, #000 62%, transparent 70%);
+  mask: radial-gradient(circle, transparent 46%, #000 48%, #000 62%, transparent 70%);
+}
+
+/* The event horizon, with a thin photon ring. */
+.core {
+  position: absolute;
+  inset: 22%;
+  border-radius: 9999px;
+  background: #000;
+  box-shadow: 0 0 0 2px rgb(255 235 230 / 0.85), 0 0 30px 8px rgb(0 0 0 / 0.9);
+}
+
+/* ---- The sequence, switched on by data-blackhole="on" on the scene root (2.5 s in all) ---- */
+
+.scene[data-blackhole="on"] { pointer-events: none; }
+
+.scene[data-blackhole="on"] .hole {
+  animation:
+    bh-open 0.9s cubic-bezier(0.16, 1, 0.3, 1) both,
+    bh-swallow 0.6s cubic-bezier(0.7, 0, 0.84, 0) 1.9s forwards;
+}
+.scene[data-blackhole="on"] .disk { animation: bh-spin 1.2s linear infinite; }
+
+.scene[data-blackhole="on"] :global([data-bh="planet"]) {
+  animation: bh-planet 1.75s cubic-bezier(0.5, 0, 0.9, 0.4) 0.15s forwards !important;
+}
+.scene[data-blackhole="on"] :global([data-bh="card"]) {
+  animation: bh-card 1.45s cubic-bezier(0.5, 0, 0.9, 0.4) 0.35s forwards !important;
+}
+.scene[data-blackhole="on"] :global([data-bh="sky"]) {
+  animation: bh-sky 1.8s cubic-bezier(0.55, 0, 1, 0.45) 0.4s forwards !important;
+}
+
+/* Opens behind the planet: only its glow and disk show round the planet's edge at first. */
+@keyframes bh-open {
+  from { opacity: 0; transform: scale(0.3); }
+  to { opacity: 1; transform: scale(1); }
+}
+/* Comes in front of everything and grows past the screen's corners, so the page ends black. */
+@keyframes bh-swallow {
+  from { z-index: 60; opacity: 1; transform: scale(1); }
+  to { z-index: 60; opacity: 1; transform: scale(12); }
+}
+@keyframes bh-spin { to { transform: rotate(360deg); } }
+
+/* The planet: a slow tidal tug, then it shrinks into the hole, turning faster and stretching as it falls. */
+@keyframes bh-planet {
+  0% { transform: none; }
+  25% { transform: scale(0.86, 0.9) rotate(18deg); }
+  55% { transform: scale(0.5, 0.42) rotate(110deg); opacity: 1; }
+  85% { transform: scale(0.12, 0.05) rotate(380deg); opacity: 1; }
+  100% { transform: scale(0.01, 0.004) rotate(560deg); opacity: 0; }
+}
+
+/* The form: tugged towards the hole (it leans and swells a little), then it tips back and falls into depth,
+   stretched by the pull, spinning faster and faster until it is gone. */
+@keyframes bh-card {
+  0% { transform: none; }
+  22% { transform: perspective(900px) rotateX(14deg) scale(1.04, 0.98) rotate(-4deg); }
+  55% { transform: perspective(900px) translateZ(-260px) rotateX(38deg) scale(0.7, 0.5) rotate(90deg); opacity: 1; }
+  82% { transform: perspective(900px) translateZ(-700px) rotateX(55deg) scale(0.22, 0.08) rotate(300deg); opacity: 0.9; }
+  100% { transform: perspective(900px) translateZ(-1100px) rotateX(60deg) scale(0.02, 0.005) rotate(480deg); opacity: 0; }
+}
+
+/* The stars swirl in after them. */
+@keyframes bh-sky {
+  to { opacity: 0; transform: scale(0.15) rotate(170deg); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .hole { display: none; }
+}

@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { notFound } from "next/navigation";
 import { Alexandria } from "next/font/google";
 import { LangProvider } from "@/components/lang";
@@ -9,6 +9,10 @@ import "../globals.css";
 
 // Alexandria is the Tanmia 360 typeface (tanmia360.org), for Arabic and Latin.
 const alexandria = Alexandria({ variable: "--font-sans", subsets: ["arabic", "latin"], weight: ["300", "400", "700"] });
+
+// Phones: the page may run under the notch and the home bar (viewport-fit=cover); the header, the member dock and the
+// footer pad themselves with env(safe-area-inset-*). The browser bar matches the white header.
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#ffffff" };
 
 export const generateStaticParams = () => LANGS.map((lang) => ({ lang }));
 

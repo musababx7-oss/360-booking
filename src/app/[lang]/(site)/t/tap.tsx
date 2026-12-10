@@ -1,5 +1,6 @@
 "use client";
-// The NFC tag at the door opens /t?picc=…&cmac=…; the member confirms with their passkey and is checked in or out.
+// The NFC tag at the door opens /t?picc=…&cmac=…, and the QR on reception's screen opens /t?q=…; either way the member
+// confirms with their passkey and is checked in or out.
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
@@ -20,6 +21,7 @@ export function Tap() {
   const t = useT();
   const picc = params.get("picc");
   const cmac = params.get("cmac");
+  const code = params.get("q"); // the QR on reception's screen
   const { me } = useMe();
   const blocked = usePasskeyBlocker();
   const [pending, setPending] = useState(false);
@@ -28,23 +30,25 @@ export function Tap() {
   const eventId = useRef<string | null>(null);
 
   async function go() {
-    if (!picc || !cmac) return;
+    if (!code && !(picc && cmac)) return;
     eventId.current ??= crypto.randomUUID();
     setPending(true);
     setError(null);
     try {
-      setResult(await provePasskey<CheckinResult>("/checkins/nfc/options", "/checkins/nfc", { picc, cmac, clientEventId: eventId.current }));
+      setResult(code
+        ? await provePasskey<CheckinResult>("/checkins/desk/options", "/checkins/desk", { token: code, clientEventId: eventId.current })
+        : await provePasskey<CheckinResult>("/checkins/nfc/options", "/checkins/nfc", { picc, cmac, clientEventId: eventId.current }));
     } catch (e) {
-      // Each tap is good for one try: after a failure the member taps the tag again.
-      setError(cancelled(e) ? t("أُغلقت نافذة البصمة. المس البطاقة مرة أخرى.", "The fingerprint prompt was closed. Tap the card again.") : errorText(e));
+      // Each tap or scan is good for one try: after a failure the member taps the tag or scans the code again.
+      setError(cancelled(e) ? t("أُغلقت نافذة البصمة. المس البطاقة أو امسح الرمز مرة أخرى.", "The fingerprint prompt was closed. Tap the card or scan the code again.") : errorText(e));
     } finally {
       setPending(false);
     }
   }
 
-  if (!picc || !cmac) {
+  if (!code && !(picc && cmac)) {
     return (
-      <AuthCard title={t("المس بطاقة الحضور", "Tap the check-in card")} description={t("افتح هذه الصفحة بلمس بطاقة NFC عند المدخل.", "Open this page by tapping the NFC card at the entrance.")}>
+      <AuthCard title={t("امسح رمز الاستقبال", "Scan the reception code")} description={t("افتح هذه الصفحة بمسح الرمز على شاشة الاستقبال بكاميرا هاتفك، أو بلمس بطاقة NFC عند المدخل.", "Open this page by scanning the code on reception's screen with your phone camera, or by tapping the NFC card at the entrance.")}>
         <Button nativeButton={false} render={<Link href="/me/pass" />}>{t("بطاقة الدخول", "Entry pass")}</Button>
       </AuthCard>
     );

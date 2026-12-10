@@ -1,0 +1,24 @@
+# Git hooks (Lefthook). Skip once: LEFTHOOK=0 git push   or   git push --no-verify
+# `pnpm verify` runs the pre-push checks by hand; `pnpm ship` runs them and then pushes.
+
+pre-commit:
+  jobs:
+    - name: eslint (changed files)
+      glob: "*.{ts,tsx,mjs}"
+      run: pnpm exec eslint --max-warnings=0 {staged_files}
+
+pre-push:
+  # Types and lint are light, so they run side by side; tests and the build are heavy and run one after the other.
+  # (Run in parallel with them, the tests time out on a busy machine.)
+  jobs:
+    - group:
+        parallel: true
+        jobs:
+          - name: types
+            run: pnpm exec tsc --noEmit
+          - name: lint
+            run: pnpm exec eslint --max-warnings=0
+    - name: tests
+      run: pnpm exec vitest run --testTimeout=120000 --hookTimeout=120000
+    - name: build
+      run: pnpm exec next build

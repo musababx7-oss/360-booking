@@ -383,19 +383,11 @@ async function enrol(ctx: Ctx, user: string, opts: { photo?: boolean } = {}) {
   return auth;
 }
 /** Unlocks /me/pass with the passkey, then returns a fresh QR token. */
-async function passQr(ctx: Ctx, user: string, auth: SoftAuthenticator) {
-  let q = await ctx.call("GET", "/me/pass/qr", user);
-  if (q.status === 409 && q.body?.error?.code === "pass_locked") {
-    const o = must(await ctx.call("POST", "/me/pass/options", user), 200, "pass options");
-    must(await ctx.call("POST", "/me/pass/unlock", user, { challengeId: o.body.challengeId, response: auth.sign(o.body.options) }), 200, "pass unlock");
-    q = await ctx.call("GET", "/me/pass/qr", user);
-  }
-  return must(q, 200, "pass qr").body as { token: string; step: number; expiresAt: string };
-}
-/** The user shows the QR and reception scans it. The clock then moves to the next 30 s step. */
-async function qrCheckin(ctx: Ctx, user: string, auth: SoftAuthenticator, staff = "reception") {
-  const q = await passQr(ctx, user, auth);
-  const r = await ctx.call("POST", "/checkins/qr", staff, { token: q.token, clientEventId: crypto.randomUUID() });
+/** Reception's screen shows the QR; the member scans it and confirms with their passkey. The clock then moves to the next 30 s step. */
+async function qrCheckin(ctx: Ctx, user: string, auth: SoftAuthenticator) {
+  const q = must(await ctx.call("GET", "/reception/door-qr", "reception"), 200, "door qr").body as { token: string };
+  const o = await ctx.call("POST", "/checkins/desk/options", user, { token: q.token });
+  const r = o.status !== 200 ? o : await ctx.call("POST", "/checkins/desk", user, { challengeId: o.body.challengeId, clientEventId: crypto.randomUUID(), response: auth.sign(o.body.options) });
   ctx.setNow(new Date(ctx.now().getTime() + 30_000));
   return r;
 }
@@ -470,16 +462,15 @@ describe("section 0: new settings are manager-owned", () => {
   it("[S0] the new settings have the contract defaults", async () => {
     const r = await ctx.call("GET", "/admin/settings", "manager");
     expectStatus(r, 200);
-    expect(r.body).toMatchObject({ releaseSeats: false, passUnlockMin: 5, checkinEarlyMin: 0, offlineMaxAgeMin: null, strikeExpiryDays: null, subPayHoldMin: 15 });
+    expect(r.body).toMatchObject({ releaseSeats: false, checkinEarlyMin: 0, offlineMaxAgeMin: null, strikeExpiryDays: null, subPayHoldMin: 15 });
   });
 
   it("[S0] the manager can change every new setting through PATCH /admin/settings", async () => {
-    await setSettings(ctx, { releaseSeats: true, passUnlockMin: 9, checkinEarlyMin: 10, offlineMaxAgeMin: 120, strikeExpiryDays: 90, subPayHoldMin: 20 });
+    await setSettings(ctx, { releaseSeats: true, checkinEarlyMin: 10, offlineMaxAgeMin: 120, strikeExpiryDays: 90, subPayHoldMin: 20 });
     await setSettings(ctx, { offlineMaxAgeMin: null, strikeExpiryDays: null });
   });
 
-  it("[S0] invalid values are refused (passUnlockMin must be > 0)", async () => {
-    expectStatus(await ctx.call("PATCH", "/admin/settings", "manager", { passUnlockMin: 0 }), 422);
+  it("[S0] invalid values are refused (checkinEarlyMin cannot be negative)", async () => {
     expectStatus(await ctx.call("PATCH", "/admin/settings", "manager", { checkinEarlyMin: -1 }), 422);
   });
 
@@ -1687,89 +1678,94 @@ describe("F6 NFC tap, passkey and check-in", () => {
 });
 
 // =====================================================================
-// F7: rotating one-time QR
+// F7: the QR on reception's screen, scanned by the member
 // =====================================================================
-describe("F7 rotating QR", () => {
+describe("F7 reception screen QR", () => {
   let ctx: Ctx;
   let u: string;
   let auth: SoftAuthenticator;
+  const door = async () => must(await ctx.call("GET", "/reception/door-qr", "reception"), 200, "door qr").body as { token: string; url: string; step: number; expiresAt: string };
+  const scan = (user: string, token: string) => ctx.call("POST", "/checkins/desk/options", user, { token });
+  const confirm = (user: string, o: Res, a: SoftAuthenticator) =>
+    ctx.call("POST", "/checkins/desk", user, { challengeId: o.body.challengeId, clientEventId: crypto.randomUUID(), response: a.sign(o.body.options) });
+  const later = (ms: number) => ctx.setNow(new Date(ctx.now().getTime() + ms));
+
   beforeAll(async () => {
     ctx = await fsetup();
     ctx.setNow(at(MON, "10:00"));
-    await setSettings(ctx, { passUnlockMin: 7 });
     u = await mkUser(ctx);
     await buySub(ctx, u);
     auth = await enrol(ctx, u);
   });
 
-  it("[F7] no device: options refused with no_device", async () => {
-    const other = await mkUser(ctx);
-    expectErr(await ctx.call("POST", "/me/pass/options", other), 422, "no_device");
-    expectErr(await ctx.call("GET", "/me/pass/qr", other), 422, "no_device");
+  it("[F7] only reception shows the code: it carries a link to the member's check-in page and changes every 30 s", async () => {
+    const q = await door();
+    expect(q.step).toBe(Math.floor(ctx.now().getTime() / 30_000));
+    expect(q.url).toContain(`/t?q=${q.token}`);
+    expect(Buffer.from(q.token, "base64url")).toHaveLength(16 + 8 + 16);
+    later(30_000);
+    expect((await door()).token).not.toBe(q.token);
+    expectStatus(await ctx.call("GET", "/reception/door-qr", u), 403);
+    expectStatus(await ctx.call("GET", "/reception/door-qr", "manager"), 403);
+    expectStatus(await ctx.call("GET", "/reception/door-qr"), 401);
   });
 
-  it("[F7] the QR is locked until a passkey unlock, which lasts pass_unlock_min", async () => {
-    expectErr(await ctx.call("GET", "/me/pass/qr", u), 409, "pass_locked");
-    const o = must(await ctx.call("POST", "/me/pass/options", u), 200, "options");
-    const bad = await ctx.call("POST", "/me/pass/unlock", u, { challengeId: o.body.challengeId, response: new SoftAuthenticator(originOf(ctx)).sign(o.body.options, { credentialId: auth.id }) });
-    expectErr(bad, 422, "passkey_invalid");
-    const o2 = must(await ctx.call("POST", "/me/pass/options", u), 200, "options");
-    const r = await ctx.call("POST", "/me/pass/unlock", u, { challengeId: o2.body.challengeId, response: auth.sign(o2.body.options) });
+  it("[F7] the member scans, confirms with the passkey and is checked in; the next scan is a check-out", async () => {
+    const q = await door();
+    const o = must(await scan(u, q.token), 200, "options");
+    const r = await confirm(u, o, auth);
     expectStatus(r, 200);
-    expect(ms(r.body.unlockedUntil)).toBe(ctx.now().getTime() + 7 * MIN);
-    expectErr(await ctx.call("POST", "/me/pass/unlock", u, { challengeId: o2.body.challengeId, response: auth.sign(o2.body.options) }), 409, "challenge_used");
-    const q = await ctx.call("GET", "/me/pass/qr", u);
-    expectStatus(q, 200);
-    expect(q.body.step).toBe(Math.floor(ctx.now().getTime() / 30_000));
-    expect(Buffer.from(q.body.token, "base64url")).toHaveLength(16 + 8 + 16);
-  });
-
-  it("[F7] reception scans the QR once; the same step again is refused (qr_used) and stored as denied", async () => {
-    const q = await passQr(ctx, u, auth);
-    const r = await ctx.call("POST", "/checkins/qr", "reception", { token: q.token, clientEventId: crypto.randomUUID() });
-    expectStatus(r, 200);
-    expect(r.body).toMatchObject({ result: "granted", direction: "in", user: { id: u } });
+    expect(r.body).toMatchObject({ result: "granted", direction: "in", user: { id: u, photoKey: null } });
     const [ev] = await rows(ctx, sql`select method::text as method, qr_step from access_events where id = ${r.body.accessEventId}`);
     expect(ev.method).toBe("qr");
-    expect(Number(ev.qr_step)).toBe(q.step);
-    const again = await ctx.call("POST", "/checkins/qr", "reception", { token: q.token, clientEventId: crypto.randomUUID() });
-    expectErr(again, 409, "qr_used");
-    const denied = await rows(ctx, sql`select qr_step, result::text as result from access_events where id = ${again.body.error.details?.accessEventId ?? null}`);
-    expect(denied).toHaveLength(1);
-    expect(denied[0]).toMatchObject({ result: "denied", qr_step: null });
+    expect(ev.qr_step).toBeNull();
+    later(61_000); // a second scan within a minute is a double scan, not a check-out
+    const q2 = await door();
+    const out = await confirm(u, must(await scan(u, q2.token), 200, "options"), auth);
+    expect(out.body.direction).toBe("out");
   });
 
-  it("[F7] the step before the current one is still accepted; two steps old is qr_expired", async () => {
-    ctx.setNow(new Date(ctx.now().getTime() + 30_000));
-    const q = await passQr(ctx, u, auth);
-    ctx.setNow(new Date(ctx.now().getTime() + 30_000));
-    const ok = await ctx.call("POST", "/checkins/qr", "reception", { token: q.token, clientEventId: crypto.randomUUID() });
-    expectStatus(ok, 200);
-    expect(ok.body.direction).toBe("out"); // was inside from the previous test
-    ctx.setNow(new Date(ctx.now().getTime() + 30_000));
-    const q2 = await passQr(ctx, u, auth);
-    ctx.setNow(new Date(ctx.now().getTime() + 61_000));
-    expectErr(await ctx.call("POST", "/checkins/qr", "reception", { token: q2.token, clientEventId: crypto.randomUUID() }), 409, "qr_expired");
+  it("[F7] the screen is shared: another member can scan the very same code", async () => {
+    later(30_000);
+    const v = await mkUser(ctx);
+    await buySub(ctx, v);
+    const av = await enrol(ctx, v);
+    const q = await door();
+    expectStatus(await confirm(u, must(await scan(u, q.token), 200, "options"), auth), 200);
+    expectStatus(await confirm(v, must(await scan(v, q.token), 200, "options"), av), 200);
   });
 
-  it("[F7] a tampered token is refused (qr_invalid); only staff can scan", async () => {
-    ctx.setNow(new Date(ctx.now().getTime() + 30_000));
-    const q = await passQr(ctx, u, auth);
+  it("[F7] a code from the step before is accepted; one two steps old is qr_expired", async () => {
+    later(30_000);
+    const q = await door();
+    later(30_000);
+    expectStatus(await scan(u, q.token), 200);
+    later(30_000);
+    expectErr(await scan(u, q.token), 409, "qr_expired");
+  });
+
+  it("[F7] a tampered code, or someone else's token, is qr_invalid; signed-out is refused", async () => {
+    later(30_000);
+    const q = await door();
     const raw = Buffer.from(q.token, "base64url");
     raw[raw.length - 1] ^= 0xff;
-    expectErr(await ctx.call("POST", "/checkins/qr", "reception", { token: raw.toString("base64url"), clientEventId: crypto.randomUUID() }), 422, "qr_invalid");
-    expectStatus(await ctx.call("POST", "/checkins/qr", u, { token: q.token, clientEventId: crypto.randomUUID() }), 403);
+    expectErr(await scan(u, raw.toString("base64url")), 422, "qr_invalid");
+    expectErr(await scan(u, "x".repeat(20)), 422, "qr_invalid");
+    expectStatus(await ctx.call("POST", "/checkins/desk/options", undefined, { token: q.token }), 401);
   });
 
-  it("[F7] after the unlock window the QR locks again", async () => {
-    ctx.setNow(new Date(ctx.now().getTime() + 8 * MIN));
-    expectErr(await ctx.call("GET", "/me/pass/qr", u), 409, "pass_locked");
+  it("[F7] a phone that is not activated has no_device; a wrong passkey is passkey_invalid", async () => {
+    const q = await door();
+    const other = await mkUser(ctx);
+    expectErr(await scan(other, q.token), 422, "no_device");
+    const o = must(await scan(u, q.token), 200, "options");
+    expectErr(await confirm(u, o, new SoftAuthenticator(originOf(ctx))), 422, "passkey_invalid");
   });
 
-  it("[F7] a QR from a revoked device is refused (device_revoked)", async () => {
-    const q = await passQr(ctx, u, auth);
+  it("[F7] a revoked phone cannot scan (no_device)", async () => {
+    const q = await door();
     must(await ctx.call("POST", `/reception/users/${u}/attendance-device/revoke`, "reception", { reason: "lost" }), 200, "revoke");
-    expectErr(await ctx.call("POST", "/checkins/qr", "reception", { token: q.token, clientEventId: crypto.randomUUID() }), 403, "device_revoked");
+    expectErr(await scan(u, q.token), 422, "no_device");
   });
 });
 
@@ -1867,7 +1863,7 @@ describe("F6 [Q3] full space", () => {
     const ctx = await fsetup();
     ctx.setNow(at(MON, "10:00"));
     const seats = await ctx.db.select().from(s.spaces).where(eq(s.spaces.kind, "seat"));
-    for (const seat of seats.filter((x) => x.status === "active")) {
+    for (let i = seats.filter((x) => x.status === "active").length; i > 0; i--) {
       const other = await mkUser(ctx);
       const sub = await buySub(ctx, other);
       await bookSeat(ctx, other, sub, MON);

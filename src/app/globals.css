@@ -9,7 +9,7 @@
 @plugin "daisyui" {
   themes: false;
   prefix: "d-";
-  include: mask, divider, countdown, status, steps, radial-progress, indicator, textrotate, aura;
+  include: mask, dock, divider, countdown, status, steps, radial-progress, indicator, textrotate, aura;
   logs: false;
 }
 
@@ -114,7 +114,9 @@
 
 @layer base {
   * { @apply border-border outline-ring/50; }
-  html { @apply font-sans; }
+  /* Touch: no double-tap zoom wait on taps, no grey flash (buttons give their own pressed state), and the page
+     size stays put when a phone turns sideways. */
+  html { @apply font-sans; touch-action: manipulation; -webkit-tap-highlight-color: transparent; -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
   body { @apply bg-background text-foreground antialiased; }
   h1, h2, h3 { @apply font-bold text-ink; }
 }
@@ -170,6 +172,12 @@
   box-shadow: 0 0 6px rgb(255 255 255 / 0.8);
   animation: twinkle 4s ease-in-out infinite both;
 }
+/* Phones: a lighter sky, fewer stars (components/starfield.tsx marks the extra ones) that only fade. */
+@keyframes twinkle-fade { 0%, 100% { opacity: 0.15; } 50% { opacity: 1; } }
+@media (max-width: 767px) {
+  .star-more { display: none; }
+  .star { animation-name: twinkle-fade; }
+}
 /* A planet travels each brand ring: the orbit is the ring's full box, spun around its centre. */
 @keyframes orbit { to { rotate: 360deg; } }
 .orbit { position: absolute; inset: -6px; border-radius: 9999px; animation: orbit 30s linear infinite; }
@@ -179,11 +187,12 @@
   background: radial-gradient(circle at 30% 30%, #fff, var(--tint) 40%, var(--brand) 100%);
   box-shadow: 0 0 12px var(--brand);
 }
-/* Now and then a comet crosses the sky, from the top right down to the left in both languages. */
+/* Now and then a comet crosses the sky from the top right. It moves along its own tilted line (transform runs after
+   rotate), so the tail always trails straight behind the head on any screen size, in both languages. */
 @keyframes comet {
-  0%, 82% { opacity: 0; translate: 0 0; }
+  0%, 82% { opacity: 0; transform: translateX(0); }
   84% { opacity: 1; }
-  100% { opacity: 0; translate: -60vw 30vh; }
+  100% { opacity: 0; transform: translateX(-75vmax); }
 }
 .comet {
   position: absolute; top: 8%; right: 5%; width: 120px; height: 2px; rotate: -27deg;
@@ -194,4 +203,99 @@
   .star, .orbit, .comet { animation: none; }
   .star { opacity: 0.6; }
   .comet { display: none; }
+}
+
+/* The sign-in pages (components/auth-card.tsx, space): the form sits on a red planet in a starry sky. */
+.nebula {
+  position: absolute; inset: 0;
+  background:
+    radial-gradient(40% 35% at 20% 25%, rgb(237 28 36 / 0.22), transparent 70%),
+    radial-gradient(35% 30% at 85% 80%, rgb(119 14 18 / 0.35), transparent 70%);
+}
+/* The planet in the middle above the form (components/planet.tsx), then the form lands and floats. */
+/* The arrival, like a short space scene (about 3 s): stars come up, the planet approaches out of the dark
+   (small and dim, then near and lit), its atmosphere flares once, the ring unfolds, the asteroid joins its orbit,
+   and the form lands last. Long, soft "expo-out" easing so nothing snaps.
+   Everything here moves with opacity, scale and translate only, which the GPU does without redrawing anything:
+   no filter, no blur, no backdrop blur. That keeps the scene at full frame rate on phones as well as on desktop. */
+@keyframes space-fade { from { opacity: 0; } }
+.space-fade { animation: space-fade 1.4s ease-out both; }
+@keyframes planet-approach {
+  0% { opacity: 0; scale: 0.12; }
+  25% { opacity: 0.35; }
+  60% { opacity: 1; }
+  100% { scale: 1; }
+}
+.auth-planet { animation: planet-approach 2.3s cubic-bezier(0.16, 1, 0.3, 1) both; }
+@keyframes bp-flare-in { 0% { opacity: 0; scale: 0.6; } 60% { opacity: 1; scale: 1.15; } 100% { scale: 1; } }
+.auth-planet .bp-flare { animation: bp-flare-in 2.2s cubic-bezier(0.16, 1, 0.3, 1) 0.6s both; }
+@keyframes bp-ring-in { from { opacity: 0; scale: 0.35 0.05; } }
+.auth-planet .bp-ring-in { animation: bp-ring-in 1.5s cubic-bezier(0.16, 1, 0.3, 1) 0.9s both; }
+@keyframes bp-orbiter-in { from { opacity: 0; } }
+.auth-planet .bp-orbiter { animation: bp-orbiter-in 1.2s ease-out 1.7s both; }
+@keyframes card-land { from { opacity: 0; translate: 0 28px; scale: 0.96; } }
+@keyframes float { 50% { translate: 0 -8px; } }
+/* will-change: measured, without its own layer the floating card (and its blurred glow) is redrawn on every frame. */
+.planet-card { animation: card-land 1s cubic-bezier(0.16, 1, 0.3, 1) 1.2s both, float 7s ease-in-out 2.4s infinite; will-change: transform; }
+/* The glow around the form: daisyUI's aura-glow pulses its blur radius, which redraws the blur every frame.
+   Here the blur stays still and only its strength breathes (opacity); on phones it simply glows. */
+@keyframes card-glow { 20%, 80% { opacity: 0.7; } 50% { opacity: 1; } }
+@keyframes card-glow-after { 20%, 80% { opacity: 0.3; } 50% { opacity: 0.6; } }
+.planet-card .d-aura-glow::before { animation: card-glow 6s ease-out infinite; filter: blur(0.5rem); }
+.planet-card .d-aura-glow::after { animation: card-glow-after 6s ease-out infinite; filter: blur(1.25rem); }
+@media (max-width: 767px) {
+  .planet-card .d-aura-glow::before, .planet-card .d-aura-glow::after { animation: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .space-fade, .auth-planet, .auth-planet .bp-flare, .auth-planet .bp-ring-in, .auth-planet .bp-orbiter, .planet-card { animation: none; }
+}
+
+/* The red planet (components/planet.tsx), prefix "bp-" so it never clashes with other rules.
+   Every moving part is a whole layer moved with transform or opacity; nothing inside an SVG animates. */
+@keyframes bp-bands { to { translate: -100% 0; } }
+.bp-bands { animation: bp-bands 40s linear infinite; }
+@keyframes bp-pulse { 50% { opacity: 0.6; } }
+.bp-pulse { animation: bp-pulse 6s ease-in-out infinite; }
+@keyframes bp-float { 50% { translate: 0 -10px; } }
+.bp-float { animation: bp-float 9s ease-in-out infinite; }
+/* The asteroid's lap: a tilted ellipse (rx 175, ry 42 in the planet's 400 box) in 24 straight steps, from the
+   left end over the far side, then back under the near side. Values are in the asteroid's own size (32 of 400). */
+@keyframes bp-lap {
+  0% { translate: -546.88% 0%; }
+  4.167% { translate: -528.24% -33.97%; }
+  8.333% { translate: -473.61% -65.62%; }
+  12.5% { translate: -386.7% -92.81%; }
+  16.667% { translate: -273.44% -113.67%; }
+  20.833% { translate: -141.54% -126.78%; }
+  25% { translate: 0% -131.25%; }
+  29.167% { translate: 141.54% -126.78%; }
+  33.333% { translate: 273.44% -113.67%; }
+  37.5% { translate: 386.7% -92.81%; }
+  41.667% { translate: 473.61% -65.62%; }
+  45.833% { translate: 528.24% -33.97%; }
+  50% { translate: 546.88% 0%; }
+  54.167% { translate: 528.24% 33.97%; }
+  58.333% { translate: 473.61% 65.62%; }
+  62.5% { translate: 386.7% 92.81%; }
+  66.667% { translate: 273.44% 113.67%; }
+  70.833% { translate: 141.54% 126.78%; }
+  75% { translate: 0% 131.25%; }
+  79.167% { translate: -141.54% 126.78%; }
+  83.333% { translate: -273.44% 113.67%; }
+  87.5% { translate: -386.7% 92.81%; }
+  91.667% { translate: -473.61% 65.62%; }
+  95.833% { translate: -528.24% 33.97%; }
+  100% { translate: -546.88% 0%; }
+}
+/* Two copies fly the same lap: the back one shows on the far half (behind the planet), the front one on the near
+   half. They swap at the ends of the ellipse, well outside the planet, so the swap is never seen. */
+@keyframes bp-far { 0% { opacity: 1; } 50%, 100% { opacity: 0; } }
+@keyframes bp-near { 0% { opacity: 0; } 50%, 100% { opacity: 1; } }
+.bp-far { animation: bp-lap 16s linear infinite, bp-far 16s step-end infinite; }
+.bp-near { animation: bp-lap 16s linear infinite, bp-near 16s step-end infinite; }
+@keyframes bp-tumble { to { rotate: 360deg; } }
+.bp-tumble { animation: bp-tumble 7s linear infinite; }
+@media (prefers-reduced-motion: reduce) {
+  .bp-bands, .bp-pulse, .bp-float, .bp-tumble { animation: none; }
+  .bp-orbiter { display: none; }
 }

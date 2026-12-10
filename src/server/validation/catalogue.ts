@@ -118,7 +118,6 @@ export const Settings = z
     extraRoomHourPrice: Money,
     suspensionDays: z.int().min(1).max(365),
     releaseSeats: z.boolean().openapi({ description: "The no-show release also frees seat days" }),
-    passUnlockMin: z.int().min(1).max(24 * 60).openapi({ description: "The QR keeps rotating this long after one passkey unlock" }),
     checkinEarlyMin: z.int().min(0).max(24 * 60).openapi({ description: "Room bookers and guests may check in this early" }),
     offlineMaxAgeMin: z.int().min(1).max(7 * 24 * 60).nullable().openapi({ description: "Oldest offline event accepted; null = same local day only" }),
     strikeExpiryDays: z.int().min(1).max(3650).nullable().openapi({ description: "Confirmed strikes older than this stop counting; null = never" }),
@@ -132,7 +131,7 @@ export const Settings = z
   .openapi("Settings");
 /** First-time setup: the newer settings may be left out and take their database defaults. */
 export const SettingsCreate = Settings.partial({
-  releaseSeats: true, passUnlockMin: true, checkinEarlyMin: true, offlineMaxAgeMin: true, strikeExpiryDays: true, subPayHoldMin: true,
+  releaseSeats: true, checkinEarlyMin: true, offlineMaxAgeMin: true, strikeExpiryDays: true, subPayHoldMin: true,
   assistantMembers: true, assistantReception: true, assistantManager: true, assistantDailyMember: true, assistantDailyStaff: true,
 });
 export const SettingsUpdate = Settings.partial().refine((v) => Object.values(v).some((x) => x !== undefined), "Send at least one field").openapi("SettingsUpdate");

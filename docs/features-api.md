@@ -39,7 +39,6 @@ Rules for every feature:
 | Column | Type | Default | Meaning |
 |---|---|---|---|
 | `release_seats` | boolean | `false` | The no-show release also applies to seat days |
-| `pass_unlock_min` | int > 0 | `5` | How long `/me/pass` keeps rotating QRs after one passkey unlock |
 | `checkin_early_min` | int ≥ 0 | `0` | Minutes before a room booking's start when the booker and guests may check in |
 | `offline_max_age_min` | int > 0, **null** | `null` | Oldest offline event the sync accepts. `null` = the same local day as `now` only |
 | `strike_expiry_days` | int > 0, **null** | `null` | Confirmed strikes older than this stop counting. `null` = never |
@@ -199,18 +198,18 @@ DB changes:
 - `access_events`: add `method` (enum `access_method`: `nfc`, `qr`, `guest_pass`, `manual`, `offline_sync`), NOT NULL, defaulting to `manual` for old rows.
 - check: `method NOT IN ('manual','offline_sync') OR staff_id IS NOT NULL`.
 
-### F7: rotating QR
+### F7: the QR on reception's screen, scanned by the member
 
 | Method and path | Role | Page | Request | Response | Errors |
 |---|---|---|---|---|---|
-| `POST /me/pass/options` | any | `/me/pass` | none | 200 `{ challengeId, options }` | 422 `no_device` |
-| `POST /me/pass/unlock` | any | `/me/pass` | `{ challengeId, response }` | 200 `{ unlockedUntil }` = now + `settings.pass_unlock_min` | 409 `challenge_used`/`challenge_expired`; 422 `passkey_invalid` |
-| `GET /me/pass/qr` | any | `/me/pass` (polled every 30 s) | none | 200 `{ token, step, expiresAt }` | 409 `pass_locked`; 422 `no_device` |
-| `POST /checkins/qr` | R, M | `/reception` (scanner) | `{ token, clientEventId: uuid }` | 200 `CheckinResult` | 422 `qr_invalid`; 409 `qr_expired` (the step must be the current one or the one before); 409 `qr_used`; 403 `device_revoked`; 409 `duplicate_event`; admission denials |
+| `GET /reception/door-qr` | R | `/reception` (door screen, refreshed every 30 s) | none | 200 `{ token, url, step, expiresAt }`; `url` = `{BETTER_AUTH_URL}/t?q={token}` | none |
+| `POST /checkins/desk/options` | any signed in | `/t?q=…` (the member's phone) | `{ token }` | 200 `{ challengeId, options }` | 422 `qr_invalid`; 409 `qr_expired` (the step must be the current one or the one before); 422 `no_device` |
+| `POST /checkins/desk` | any signed in | `/t?q=…` | `{ challengeId, response, clientEventId: uuid }` | 200 `CheckinResult` (`photoKey` null) | 422 `passkey_invalid`; 409 `challenge_used`/`challenge_expired`/`duplicate_event`; 403 `device_revoked`; admission denials |
 
-- `token = base64url(deviceId 16 B ‖ step u64 BE ‖ HMAC-SHA256(qr_secret, deviceId ‖ step)[0..16])`, with `step = floor(unix_s / 30)`.
-- **Used once:** the `access_events` insert carries `(attendance_device_id, qr_step)`, which is unique. A 23505 maps to `qr_used`, and that denied event is stored with `qr_step=null`.
-- The unlock is an `attendance_challenges` row with `purpose='pass_unlock'`. `used_at` is the unlock moment and `expires_at` is the end of the unlock window.
+- `token = base64url(nil UUID 16 B ‖ step u64 BE ‖ HMAC-SHA256(key, nil UUID ‖ step)[0..16])`, with `step = floor(unix_s / 30)` and `key = HMAC-SHA256(APP_ENCRYPTION_KEY, "desk-qr")`. There is no per-person secret.
+- **Not single-use:** many members scan the same screen. The proof of who is checking in is the member's own passkey, on their own session; the screen only proves they are at the door. The event is stored with `method='qr'` and `qr_step=null`.
+- The challenge is an `attendance_challenges` row with `purpose='checkin_nfc'`, the same as an NFC tap, so a member who is not activated gets `no_device`.
+- The member no longer shows a QR and reception no longer scans one. Guest passes are separate (`POST /checkins/guest`).
 
 ### F8: visits (admin)
 

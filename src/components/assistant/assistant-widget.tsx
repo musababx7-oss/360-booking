@@ -16,6 +16,7 @@ import { ScrollButton } from "@/components/ui/scroll-button";
 import { TextShimmer } from "@/components/ui/text-shimmer";
 import { api } from "@/lib/api";
 import { cn } from "@/lib/utils";
+import { QuickAnswers, QuickCard, type QuickKind } from "./quick-answers";
 import { reasonText, useAssistant, type Area, type Card, type Turn } from "./use-assistant";
 
 const GREETING: Record<Area, { ar: string; en: string }> = {
@@ -40,6 +41,10 @@ export function AssistantWidget() {
   const [open, setOpen] = useState(false);
   const [input, setInput] = useState("");
   const a = useAssistant(userId);
+  // Instant answers shown in the chat; `after` is how many turns came before, so they appear in order.
+  const [quick, setQuick] = useState<{ id: number; kind: QuickKind; after: number }[]>([]);
+  const pickQuick = (kind: QuickKind) => setQuick((q) => [...q, { id: Date.now(), kind, after: a.turns.length }]);
+  const quickAt = (n: number) => quick.filter((q) => q.after === n).map((q) => <QuickCard key={q.id} kind={q.kind} />);
 
   // Who is signed in. Signed-out visitors see no assistant.
   useEffect(() => {
@@ -102,9 +107,9 @@ export function AssistantWidget() {
                   : reasonText(lang, a.config.reason)}
               </p>
             </div>
-            {a.turns.length > 0 && (
+            {(a.turns.length > 0 || quick.length > 0) && (
               <Button variant="ghost" size="icon" className="text-primary-foreground hover:bg-primary-foreground/15 hover:text-primary-foreground"
-                onClick={a.reset} aria-label={t("محادثة جديدة", "New chat")} title={t("محادثة جديدة", "New chat")}>
+                onClick={() => { a.reset(); setQuick([]); }} aria-label={t("محادثة جديدة", "New chat")} title={t("محادثة جديدة", "New chat")}>
                 <RotateCcw className="size-4" />
               </Button>
             )}
@@ -119,7 +124,13 @@ export function AssistantWidget() {
               <Message className="justify-start">
                 <Bubble role="assistant">{t(GREETING[a.config.area].ar, GREETING[a.config.area].en)}</Bubble>
               </Message>
-              {a.turns.map((turn) => <TurnView key={turn.id} turn={turn} onConfirm={a.confirm} onDismiss={a.dismiss} onPaid={a.markPaid} />)}
+              {quickAt(0)}
+              {a.turns.map((turn, i) => (
+                <div key={turn.id} className="contents">
+                  <TurnView turn={turn} onConfirm={a.confirm} onDismiss={a.dismiss} onPaid={a.markPaid} />
+                  {quickAt(i + 1)}
+                </div>
+              ))}
               <ChatContainerScrollAnchor />
             </ChatContainerContent>
             <div className="absolute bottom-3 start-1/2 -translate-x-1/2 rtl:translate-x-1/2">
@@ -127,15 +138,18 @@ export function AssistantWidget() {
             </div>
           </ChatContainerRoot>
 
-          {a.turns.length === 0 && a.config.available && (
-            <div className="flex flex-wrap gap-2 border-t bg-background px-4 py-3">
+          <div className="border-t bg-background px-4 pt-3">
+            <QuickAnswers area={a.config.area} onPick={pickQuick} />
+          </div>
+          {a.turns.length === 0 && quick.length === 0 && a.config.available && (
+            <div className="flex flex-wrap gap-2 bg-background px-4 pt-2">
               {a.config.suggestions.map((s) => (
                 <PromptSuggestion key={s} onClick={() => submit(s)} className="h-auto rounded-full px-3 py-1.5 text-xs">{s}</PromptSuggestion>
               ))}
             </div>
           )}
 
-          <div className="border-t bg-background p-3">
+          <div className="bg-background p-3">
             <PromptInput value={input} onValueChange={setInput} onSubmit={() => submit()} isLoading={a.busy}
               disabled={!a.config.available} className="rounded-2xl">
               <PromptInputTextarea placeholder={a.config.available ? t("اكتب سؤالك…", "Type your question…") : reasonText(lang, a.config.reason)} aria-label={t("رسالتك للمساعد", "Your message to the assistant")} />

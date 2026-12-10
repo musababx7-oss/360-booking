@@ -222,6 +222,7 @@ export const bookingRoutes = router()
             await tx.update(s.bookings).set({ endsAt, changedBy }).where(eq(s.bookings.id, id));
             if (price <= 0) return {};
             const [settings] = await tx.select().from(s.settings);
+            if (!settings) throw new ApiError(422, "not_configured", "The manager has not set up the platform settings yet.");
             const [ext] = await tx.insert(s.bookingExtensions).values({
               bookingId: b.id, oldEndsAt: b.endsAt, newEndsAt: endsAt, minutes: extra, price,
               payBy: new Date(now.getTime() + settings.payHoldMin * 60_000), createdBy: me.id,

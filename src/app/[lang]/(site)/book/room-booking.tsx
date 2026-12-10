@@ -182,7 +182,7 @@ export function RoomBooking() {
 
           <Field>
             <FieldLabel htmlFor="attendees">{t("عدد الحضور", "Number of people")}</FieldLabel>
-            <Input id="attendees" type="number" min={1} max={room.capacity} value={attendees} dir="ltr"
+            <Input id="attendees" type="number" inputMode="numeric" min={1} max={room.capacity} value={attendees} dir="ltr"
               onChange={(e) => setAttendees(Math.max(1, Math.min(room.capacity, Number(e.target.value) || 1)))} />
           </Field>
 

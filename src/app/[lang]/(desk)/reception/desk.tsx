@@ -1,7 +1,7 @@
 "use client";
-// The reception desk: today, scanning passes, a person's card, and the cash shift.
+// The reception desk: today, the door screen members scan, a person's card, and the cash shift.
 import { useState } from "react";
-import { CalendarDaysIcon, ScanLineIcon, UserSearchIcon } from "lucide-react";
+import { CalendarDaysIcon, QrCodeIcon, UserSearchIcon } from "lucide-react";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { useT } from "@/components/lang";
@@ -9,7 +9,7 @@ import { useMe } from "@/components/use-me";
 import { api } from "@/lib/api";
 import type { MemberDetail, UserHit } from "@/lib/types";
 import { MemberSearch } from "./member";
-import { Scan } from "./scan";
+import { Door } from "./door";
 import { NotYourArea } from "@/components/not-your-area";
 import { ShiftBar, ShiftProvider } from "./shift";
 import { Today } from "./today";
@@ -39,11 +39,11 @@ export function Desk() {
         <Tabs value={tab} onValueChange={(v) => setTab(String(v))}>
           <TabsList>
             <TabsTrigger value="today"><CalendarDaysIcon />{t("اليوم", "Today")}</TabsTrigger>
-            <TabsTrigger value="scan"><ScanLineIcon />{t("مسح الدخول", "Scan in")}</TabsTrigger>
+            <TabsTrigger value="door"><QrCodeIcon />{t("شاشة الدخول", "Door screen")}</TabsTrigger>
             <TabsTrigger value="member"><UserSearchIcon />{t("الأعضاء", "Members")}</TabsTrigger>
           </TabsList>
           <TabsContent value="today" className="pt-4"><Today onOpenMember={openMember} /></TabsContent>
-          <TabsContent value="scan" className="pt-4"><Scan /></TabsContent>
+          <TabsContent value="door" className="pt-4"><Door /></TabsContent>
           <TabsContent value="member" className="pt-4"><MemberSearch picked={picked} onPick={setPicked} /></TabsContent>
         </Tabs>
       </div>

@@ -38,7 +38,7 @@ export function MemberSearch({ picked, onPick }: { picked: UserHit | null; onPic
         <CardContent className="flex flex-col gap-3">
           <div className="relative">
             <SearchIcon className="pointer-events-none absolute start-4 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" aria-hidden />
-            <Input className="ps-10" placeholder={t("الاسم أو البريد أو الهاتف", "Name, email or phone")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("بحث", "Search")} autoFocus />
+            <Input type="search" enterKeyHint="search" autoComplete="off" className="ps-10" placeholder={t("الاسم أو البريد أو الهاتف", "Name, email or phone")} value={q} onChange={(e) => setQ(e.target.value)} aria-label={t("بحث", "Search")} autoFocus />
           </div>
           <div className="flex flex-col divide-y">
             {shown.map((u) => (
@@ -131,11 +131,11 @@ function MemberCard({ user, onChanged }: { user: UserHit; onChanged: (u: UserHit
           <div className="flex flex-wrap items-end gap-2">
             <Field className="w-32">
               <FieldLabel htmlFor="pages">{t("عدد الصفحات", "Pages")}</FieldLabel>
-              <Input id="pages" type="number" min={1} max={1000} dir="ltr" value={pages} onChange={(e) => setPages(e.target.value)} />
+              <Input id="pages" type="number" inputMode="numeric" min={1} max={1000} dir="ltr" value={pages} onChange={(e) => setPages(e.target.value)} />
             </Field>
             <Field className="w-40">
               <FieldLabel htmlFor="print-receipt">{t("إيصال (إن دُفع نقدًا)", "Receipt (if paid in cash)")}</FieldLabel>
-              <Input id="print-receipt" type="number" min={1} dir="ltr" value={receipt} onChange={(e) => setReceipt(e.target.value)} />
+              <Input id="print-receipt" type="number" inputMode="numeric" min={1} dir="ltr" value={receipt} onChange={(e) => setReceipt(e.target.value)} />
             </Field>
             <Button onClick={print} disabled={!(Number(pages) >= 1) || busy === "print"}>
               {busy === "print" ? <Spinner data-icon="inline-start" /> : <PrinterIcon data-icon="inline-start" />}{t("سجّل", "Record")}
